@@ -6,7 +6,7 @@ An MCP server in Go that lets AI agents (Claude Code, Cursor, any MCP client) di
 
 Ask your agent *"why is the database slow?"* and it can look at the heaviest statements, bloated tables, lock chains and unused indexes. It cannot run SQL of its own, and it never sees rows from your tables.
 
-> Status: early but usable. Four tools so far; see the roadmap.
+> Status: early but usable. Eight tools; see the roadmap.
 
 ## Safety model
 
@@ -14,7 +14,8 @@ The agent never gets raw SQL. It gets a fixed set of tools, and safety is enforc
 
 - every session runs with `default_transaction_read_only = on`, so a write fails with `25006 read_only_sql_transaction`;
 - every statement is cancelled after 5 seconds (`statement_timeout`);
-- there is no tool that accepts SQL, so a prompt injection has nothing to call;
+- there is no tool that accepts SQL, so a prompt injection has nothing to call. A test fails if any tool grows an input that looks like SQL. `explain_statement` takes a `queryid` and plans only text the database itself recorded in `pg_stat_statements`;
+- names and comments from the database are returned in their own fields and described to the agent as untrusted data. A test plants an instruction in a table comment and checks that it comes back as data and changes nothing;
 - tools return statistics and metadata, never table rows. Query text comes only from `pg_stat_statements`, where literals are already replaced by `$1`; utility statements (DDL, `ALTER ROLE ... PASSWORD`) and `pg_stat_activity.query` are never returned because they can contain literal values;
 - every tool is advertised with `readOnlyHint`, and a test fails if a new tool is not.
 
@@ -27,13 +28,17 @@ GRANT pg_monitor TO pg_doctor;   -- statistics views, other roles' sessions and 
 
 ## Tools
 
-Two MCP prompts come with them: `diagnose_slow_database` walks the agent through all four tools and ends in a ranked list of causes and fixes; `investigate_locks` finds the root blocker when requests hang.
+Two MCP prompts come with them: `diagnose_slow_database` walks the agent through the tools and ends in a ranked list of causes and fixes; `investigate_locks` finds the root blocker when requests hang.
 
 | Tool | What it answers |
 |---|---|
 | `slow_queries` | Which statements cost the most time? Reads `pg_stat_statements`, sorts by total or mean time, calls or disk reads, and reports each statement's share of the total. Explains how to enable the extension if it is missing. |
 | `table_bloat` | Which tables hold the most dead space? Estimates from `pg_stats` without reading the tables, and says when statistics are too incomplete to estimate. |
 | `blocking_locks` | Who is waiting, and who is the root blocker? Uses `pg_blocking_pids`, flags `idle in transaction` holders, and resolves the table even for row-level waits. |
+| `explain_statement` | Why is that statement slow? Plans a statement from `slow_queries` by its `queryid` with `EXPLAIN (GENERIC_PLAN)`. It never executes the statement and never accepts SQL. Lists the tables it reads with a full scan. |
+| `list_tables` | Where does the disk space go? Tables largest first, with heap and index size, row estimate and comment. |
+| `describe_table` | What does this table look like? Columns, every index with size and scan count, sequential vs index scans, dead rows, last vacuum and analyze. Used to check that an index is really missing before recommending one. |
+| `replication_status` | Are replicas behind, and why? Lag in bytes and seconds per replica, sent vs replayed, slots and the WAL they retain; on a replica, whether replay is paused. |
 | `unused_indexes` | Which indexes have never been scanned since statistics were reset? Skips indexes that back a constraint and reports `stats_since`. |
 
 Each tool returns structured JSON with an output schema, caps its result size, and its description tells the agent what the numbers do *not* mean (statistics reset time, replicas, estimates).
@@ -72,9 +77,9 @@ claude mcp add --transport http pg-doctor https://pg-doctor.example.com/mcp \
   | Scope | Tools |
   |---|---|
   | `pgdoctor:read` | every tool |
-  | `pgdoctor:queries` | `slow_queries` |
-  | `pgdoctor:storage` | `table_bloat`, `unused_indexes` |
-  | `pgdoctor:activity` | `blocking_locks` |
+  | `pgdoctor:queries` | `slow_queries`, `explain_statement` |
+  | `pgdoctor:storage` | `list_tables`, `describe_table`, `table_bloat`, `unused_indexes` |
+  | `pgdoctor:activity` | `blocking_locks`, `replication_status` |
 
 - **OAuth.** Instead of a tokens file, point pg-doctor at any OAuth 2.0 authorization server that supports token introspection (RFC 7662: Keycloak, Ory Hydra, Auth0, Okta…) with `-introspection-url`, `-introspection-client-id`, `-introspection-client-secret` (better: `PGDOCTOR_INTROSPECTION_CLIENT_SECRET`) and `-audience`. Answers are cached for 30 seconds, so an agent making hundreds of calls does not turn the authorization server into the bottleneck. pg-doctor publishes protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource`, and every 401 points clients there.
 - **Rate limit per token.** Agents retry in loops. `-rate-limit 120` (the default) allows 120 tool calls per minute per token, with a burst of a sixth of that. Over the limit, the agent gets a tool error that tells it to wait and reuse results it already has. Another token is not affected.
@@ -107,7 +112,6 @@ Tests are end to end: each one sets up a real situation in PostgreSQL 17 (Testco
 ## Roadmap
 
 - Evals: planted problems (missing index, bloat, lock chain, replica lag, prompt injection in a table comment) that a real agent must find using only these tools, run nightly in CI with success rate, tool calls and cost
-- `explain_statement` (plan by `queryid`, never executes), `replication_status`, `describe_table`
 - Single binary releases, Docker image, Claude Code plugin
 
 ## License

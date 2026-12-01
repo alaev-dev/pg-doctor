@@ -10,10 +10,11 @@ import (
 const diagnoseSlowDatabase = `Find out why this PostgreSQL database is slow, using only the pg-doctor tools.
 
 1. Call slow_queries (order_by total_time). For the top statements, compare calls with mean_time_ms: a slow statement and a cheap statement that runs very often call for different fixes. Note stats_since.
-2. If a statement filters or joins on columns that look unindexed and reads many shared blocks, say which index would help and why. You cannot test it: present it as a hypothesis.
+2. For the heaviest statements, call explain_statement with their queryid. A Seq Scan on a large table with a selective filter suggests a missing index: confirm with describe_table that no index covers the column, then say which index would help and why.
 3. Call blocking_locks. If sessions wait, name the root blocker (waiting=false), its application, user and state, and how long its transaction has been open.
 4. Call table_bloat. Large bloat on a table that appears in the slow statements makes scans slower; say whether VACUUM is enough or a rewrite is needed, and what that locks.
-5. Call unused_indexes only if writes are slow or disk is the concern.
+5. Call replication_status if reads go to replicas or disk usage grows.
+6. Call unused_indexes only if writes are slow or disk is the concern.
 
 %sReport:
 - the most likely cause, with the numbers that support it;

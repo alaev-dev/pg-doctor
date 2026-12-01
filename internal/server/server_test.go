@@ -190,8 +190,8 @@ func TestTokenScopesLimitTools(t *testing.T) {
 
 	t.Run("a scoped token sees only its tools", func(t *testing.T) {
 		got := toolNames(t, r.connect(t, "activity-bot"))
-		if !slices.Equal(got, []string{"blocking_locks"}) {
-			t.Errorf("activity-bot must see only blocking_locks, got %v", got)
+		if !slices.Equal(got, []string{"blocking_locks", "replication_status"}) {
+			t.Errorf("activity-bot must see only the activity tools, got %v", got)
 		}
 	})
 
@@ -216,8 +216,8 @@ func TestTokenScopesLimitTools(t *testing.T) {
 
 	t.Run("pgdoctor:read sees every tool", func(t *testing.T) {
 		got := toolNames(t, r.connect(t, "full-access"))
-		if len(got) != 4 {
-			t.Errorf("want all 4 tools, got %v", got)
+		if want := allToolNames(t); !slices.Equal(got, want) {
+			t.Errorf("want every tool %v, got %v", want, got)
 		}
 	})
 
@@ -270,7 +270,7 @@ func TestStdioGetsEveryToolWithoutLimits(t *testing.T) {
 	pool := readOnlyPool(t)
 	s := server.New(pool, server.Options{Version: "test", RateLimitPerMinute: 1, RateLimitBurst: 1})
 	session := inMemorySession(t, s)
-	if got := toolNames(t, session); len(got) != 4 {
+	if got := toolNames(t, session); len(got) != len(tools.AllToolNames()) {
 		t.Fatalf("stdio must see all tools, got %v", got)
 	}
 	for range 3 {
@@ -411,6 +411,13 @@ func toolNames(t *testing.T, s *mcp.ClientSession) []string {
 	for _, tl := range list.Tools {
 		names = append(names, tl.Name)
 	}
+	slices.Sort(names)
+	return names
+}
+
+func allToolNames(t *testing.T) []string {
+	t.Helper()
+	names := tools.AllToolNames()
 	slices.Sort(names)
 	return names
 }

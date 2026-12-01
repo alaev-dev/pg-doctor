@@ -2,6 +2,9 @@ package tools_test
 
 import (
 	"context"
+	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/alaev-dev/pg-doctor/internal/tools"
@@ -17,8 +20,8 @@ func TestEveryToolIsReadOnlyAndDescribed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list tools: %v", err)
 	}
-	if len(list.Tools) == 0 {
-		t.Fatal("no tools registered")
+	if len(list.Tools) != len(tools.AllToolNames()) {
+		t.Fatalf("%d tools registered, %d have a scope: every tool needs exactly one", len(list.Tools), len(tools.AllToolNames()))
 	}
 	for _, tool := range list.Tools {
 		t.Run(tool.Name, func(t *testing.T) {
@@ -35,9 +38,40 @@ func TestEveryToolIsReadOnlyAndDescribed(t *testing.T) {
 			if tools.ScopeFor(tool.Name) == "" {
 				t.Error("must belong to an OAuth scope in scopes.go")
 			}
+			if name, ok := sqlLikeInput(tool.InputSchema); ok {
+				t.Errorf("input %q looks like it accepts SQL: pg-doctor never runs SQL from the caller", name)
+			}
 			if len(tool.Description) < 150 {
 				t.Errorf("description is %d characters; it must explain the caveats of the data", len(tool.Description))
 			}
 		})
 	}
+}
+
+// sqlLikeInput finds input properties whose name suggests free-form SQL. A
+// tool that refers to a statement does it by id (explain_statement's
+// "queryid"), never by text.
+func sqlLikeInput(schema any) (string, bool) {
+	raw, err := json.Marshal(schema)
+	if err != nil {
+		return "", false
+	}
+	var s struct {
+		Properties map[string]any `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return "", false
+	}
+	for name := range s.Properties {
+		n := strings.ToLower(name)
+		if n == "queryid" {
+			continue
+		}
+		if slices.ContainsFunc([]string{"sql", "query", "statement", "command", "expression", "where"}, func(w string) bool {
+			return strings.Contains(n, w)
+		}) {
+			return name, true
+		}
+	}
+	return "", false
 }
