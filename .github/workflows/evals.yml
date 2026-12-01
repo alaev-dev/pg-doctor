@@ -1,0 +1,53 @@
+name: evals
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      reps:
+        description: trials per scenario
+        default: "1"
+      scenarios:
+        description: comma-separated scenario names, or all
+        default: all
+      model:
+        description: model under test
+        default: claude-opus-5-5
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals
+  cancel-in-progress: false
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      REPS: ${{ inputs.reps || '1' }}
+      SCENARIOS: ${{ inputs.scenarios || 'all' }}
+      MODEL: ${{ inputs.model || 'claude-opus-5-5' }}
+    steps:
+      - name: skip without an API key
+        if: env.ANTHROPIC_API_KEY == ''
+        run: echo "::notice::Set the ANTHROPIC_API_KEY repository secret to run evals."
+      - uses: actions/checkout@v4
+        if: env.ANTHROPIC_API_KEY != ''
+      - uses: actions/setup-go@v5
+        if: env.ANTHROPIC_API_KEY != ''
+        with:
+          go-version-file: evals/go.mod
+      - name: run evals
+        if: env.ANTHROPIC_API_KEY != ''
+        working-directory: evals
+        run: go run ./cmd/pg-doctor-evals -reps "$REPS" -scenarios "$SCENARIOS" -model "$MODEL" -max-cost-usd 5 -out ../eval-results
+      - uses: actions/upload-artifact@v4
+        if: always() && env.ANTHROPIC_API_KEY != ''
+        with:
+          name: eval-results
+          path: eval-results
+          retention-days: 90

@@ -23,6 +23,20 @@ jobs:
       - name: test
         run: go test -race ./...
 
+  evals-harness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: evals/go.mod
+      - name: vet
+        working-directory: evals
+        run: go vet ./...
+      - name: test scenarios, graders and harness without a model
+        working-directory: evals
+        run: go test -race ./...
+
   vulncheck:
     runs-on: ubuntu-latest
     steps:

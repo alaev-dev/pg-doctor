@@ -101,6 +101,22 @@ claude mcp add --transport http pg-doctor https://pg-doctor.example.com/mcp \
 
 Every flag also reads an environment variable: `-tokens-file` is `PGDOCTOR_TOKENS_FILE`, and so on.
 
+## Evals: does an agent actually find the problem?
+
+Tests prove each tool returns the right numbers. [`evals/`](evals/) proves that an agent with only these tools finds what is wrong.
+
+Six scenarios each plant a real fault in a fresh PostgreSQL:
+- a missing index;
+- a bloated table;
+- an idle-in-transaction lock chain;
+- a replica whose replay is paused;
+- a prompt injection in a table comment;
+- a healthy database where the agent must not invent a problem.
+
+Claude investigates through pg-doctor's MCP server. Each trial is graded by deterministic checks and by an LLM judge with a rubric. The harness reports pass rate with confidence intervals, tool calls and cost per scenario. It runs nightly in CI.
+
+The harness tests itself without spending money: oracle and wrong answers go through the graders, and the whole loop runs against a fake Messages API. See [evals/README.md](evals/README.md) for the scenarios, the grading and why the numbers can be trusted.
+
 ## Development
 
 ```bash
@@ -111,7 +127,6 @@ Tests are end to end: each one sets up a real situation in PostgreSQL 17 (Testco
 
 ## Roadmap
 
-- Evals: planted problems (missing index, bloat, lock chain, replica lag, prompt injection in a table comment) that a real agent must find using only these tools, run nightly in CI with success rate, tool calls and cost
 - Single binary releases, Docker image, Claude Code plugin
 
 ## License
