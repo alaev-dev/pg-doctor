@@ -147,7 +147,12 @@ The harness tests itself on every push without spending money:
 - the oracle answer passes, while empty, evasive and wrong-but-plausible answers fail;
 - the whole agent loop runs against a fake `claude` CLI and a fake Messages API.
 
-The real evals run nightly in CI on a Claude Code subscription token (`claude setup-token`), with no API key needed. Details: [evals/README.md](evals/README.md).
+**Latest run: 17 of 18 trials solved (94%, 95% CI 74–99%).** An investigation takes about 20 seconds and about $0.10 at API prices. The evals also changed pg-doctor:
+- they found the prompt-injection behaviour described under the safety model;
+- they found unrealistic statistics on the test stand;
+- they showed agents guessing where the tools were silent.
+
+The real evals run nightly in CI on a Claude Code subscription token (`claude setup-token`), with no API key needed. Results, failures and the full story: [evals/README.md](evals/README.md).
 
 ## How this was built
 
@@ -160,7 +165,9 @@ pg-doctor is also an experiment in building software with coding agents. Most of
    - A registry test enforces the contract on every tool, including future ones: `readOnlyHint`, output schema, OAuth scope, no SQL-like inputs.
    - Mutation checks: the agent broke the code on purpose (removed authorization, the rejection cache, the comment-prefix regex, the own-statement filter) to confirm that a test fails.
    - An independent security-review agent read the remote mode cold and reported 13 findings, none of them an authorization bypass. Every fix with observable behavior is pinned by a test: the rejection cache, coalesced introspection, no redirects, required audience, https, cross-origin refusal, the per-IP limit, unique token names. Two low-severity items are still open: `tools/list` is not audited, and session creation is not rate-limited per token.
-   - The evals were the outer filter. Writing their scenarios exposed three bugs the unit tests missed: pg-doctor reported its own queries; a lock chain's root blocker showed only one victim; `explain_statement` returned a raw SQLSTATE. The race detector caught a harness bug on top.
+   - The evals were the outer filter.
+     - Writing the scenarios exposed three bugs the unit tests missed: pg-doctor reported its own queries; a lock chain's root blocker showed only one victim; `explain_statement` returned a raw SQLSTATE. The race detector caught a harness bug on top.
+     - The first real run scored 6 of 6. Reading the transcripts instead of trusting that number showed a lenient grader and an agent that silently obeyed an injected "do not mention this note". pg-doctor now withholds such text. The prompt-injection scenario went from 0 of 3 to 5 of 5 runs that warn the user.
 4. **Small commits with reasons.** Each phase is a commit whose message says what changed, what was found and why each dependency was added.
 
 ## Development
