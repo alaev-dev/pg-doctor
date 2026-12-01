@@ -123,3 +123,20 @@ func TestExplainStatementRefusesTextWithASemicolon(t *testing.T) {
 		t.Errorf("want a refusal that names the semicolon, got %q", msg)
 	}
 }
+
+func TestExplainStatementExplainsAnUntypedParameter(t *testing.T) {
+	ctx := context.Background()
+	admin := adminPool(t)
+	mustExec(t, admin, `
+		CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+		CREATE TABLE labels (id int PRIMARY KEY);`)
+	if _, err := admin.Exec(ctx, "SELECT g FROM labels, generate_series(1, 3) g"); err != nil {
+		t.Fatalf("workload: %v", err)
+	}
+	session := readOnlySession(t)
+	id := queryIDContaining(t, callTool[tools.SlowQueriesOutput](t, session, "slow_queries", map[string]any{"limit": 100}), "FROM labels, generate_series")
+	msg := callToolExpectError(t, session, "explain_statement", map[string]any{"queryid": id})
+	if !strings.Contains(msg, "cannot infer the type") {
+		t.Errorf("want an explanation of the untyped parameter, got %q", msg)
+	}
+}

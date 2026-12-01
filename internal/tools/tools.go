@@ -15,6 +15,7 @@ type Querier interface {
 }
 
 func Register(s *mcp.Server, q Querier) {
+	q = mark(q)
 	closedWorld := false
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &closedWorld}
 

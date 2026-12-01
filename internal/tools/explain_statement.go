@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -50,6 +51,7 @@ WHERE queryid = $1
   AND dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
   AND toplevel
   AND query ~* $2
+  AND query NOT LIKE '/* pg-doctor */%%'
 LIMIT 1`
 
 var queryIDPattern = regexp.MustCompile(`^-?[0-9]{1,20}$`)
@@ -120,8 +122,12 @@ func explainGeneric(ctx context.Context, pool RawConnPool, text string) (*planJS
 	}
 	defer conn.Release()
 
-	results, err := conn.Conn().PgConn().Exec(ctx, "EXPLAIN (GENERIC_PLAN, FORMAT JSON) "+text).ReadAll()
+	results, err := conn.Conn().PgConn().Exec(ctx, ownStatementMarker+"EXPLAIN (GENERIC_PLAN, FORMAT JSON) "+text).ReadAll()
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && (pgErr.Code == "42P18" || pgErr.Code == "42725") {
+			return nil, fmt.Errorf("PostgreSQL cannot infer the type of a $n parameter in this statement (%s), so it cannot be planned without values; try another statement, or ask a human to run EXPLAIN with real values", pgErr.Message)
+		}
 		return nil, fmt.Errorf("explain statement: %w", err)
 	}
 	if len(results) != 1 || len(results[0].Rows) != 1 || len(results[0].Rows[0]) != 1 {

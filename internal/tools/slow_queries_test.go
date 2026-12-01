@@ -224,3 +224,19 @@ func (schemaRow) Scan(dest ...any) error {
 	*dest[0].(*string) = "public"
 	return nil
 }
+
+func TestSlowQueriesLeavesOutPgDoctorsOwnStatements(t *testing.T) {
+	mustExec(t, adminPool(t), "CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
+	session := readOnlySession(t)
+	for _, name := range []string{"list_tables", "table_bloat", "blocking_locks", "replication_status", "unused_indexes", "slow_queries"} {
+		callTool[map[string]any](t, session, name, nil)
+	}
+	out := callTool[tools.SlowQueriesOutput](t, session, "slow_queries", map[string]any{"order_by": "calls", "limit": 100})
+	for _, s := range out.Statements {
+		for _, own := range []string{"pg_extension e JOIN pg_namespace", "pg_blocking_pids", "FROM pg_stat_replication", "pg_total_relation_size", "LEFT JOIN pg_stats"} {
+			if strings.Contains(s.Query, own) {
+				t.Errorf("pg-doctor's own statement reported: %q", s.Query)
+			}
+		}
+	}
+}

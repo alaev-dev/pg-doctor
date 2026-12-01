@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -33,7 +34,8 @@ type LockBlocker struct {
 	StateSeconds       float64 `json:"state_seconds"`
 
 	Waiting         bool   `json:"waiting" jsonschema:"true when this blocker itself waits for a lock, so it is a link in a chain, not the root cause"`
-	BlockedSessions int    `json:"blocked_sessions"`
+	BlockedSessions int    `json:"blocked_sessions" jsonschema:"sessions waiting directly for this one"`
+	TotalBlocked    int    `json:"total_blocked" jsonschema:"sessions waiting for this one directly or through a chain of other waiters"`
 	QueryID         string `json:"query_id,omitempty"`
 }
 
@@ -120,6 +122,7 @@ func BlockingLocks(ctx context.Context, q Querier, in BlockingLocksInput) (Block
 			return BlockingLocksOutput{}, fmt.Errorf("scan lock blocker row: %w", err)
 		}
 		b.BlockedSessions = blocked[b.PID]
+		b.TotalBlocked = countBlocked(b.PID, out.Waits)
 		out.Blockers = append(out.Blockers, b)
 	}
 	if err := brows.Err(); err != nil {
@@ -133,4 +136,22 @@ func blockingLocksHandler(q Querier) mcp.ToolHandlerFor[BlockingLocksInput, Bloc
 		out, err := BlockingLocks(ctx, q, in)
 		return nil, out, err
 	}
+}
+
+func countBlocked(root int32, waits []LockWait) int {
+	seen := map[int32]bool{root: true}
+	queue := []int32{root}
+	total := 0
+	for len(queue) > 0 {
+		pid := queue[0]
+		queue = queue[1:]
+		for _, w := range waits {
+			if !seen[w.PID] && slices.Contains(w.BlockedBy, pid) {
+				seen[w.PID] = true
+				total++
+				queue = append(queue, w.PID)
+			}
+		}
+	}
+	return total
 }

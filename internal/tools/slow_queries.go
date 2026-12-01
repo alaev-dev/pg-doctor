@@ -62,6 +62,7 @@ SELECT queryid::text, left(query, %[2]d), calls, total_exec_time, mean_exec_time
 FROM stmts
 WHERE queryid IS NOT NULL
   AND query ~* $3
+  AND query NOT LIKE '/* pg-doctor */%%'
   AND calls >= $1
 ORDER BY %[3]s DESC
 LIMIT $2`

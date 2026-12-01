@@ -38,16 +38,40 @@ func TestBlockingLocks(t *testing.T) {
 	waiter, waiterPID := acquireConn(t, admin)
 	waiterCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	waiterDone := make(chan error, 1)
+	waiterDone := make(chan error, 2)
 	go func() {
 		_, err := waiter.Exec(waiterCtx, "UPDATE accounts SET note = 'secret-note-42' WHERE id = 1")
 		waiterDone <- err
 	}()
-
 	var out tools.BlockingLocksOutput
 	eventually(t, 10*time.Second, "the waiter to show up as blocked", func() bool {
 		out = callTool[tools.BlockingLocksOutput](t, session, "blocking_locks", nil)
 		return len(out.Waits) > 0
+	})
+
+	second, secondPID := acquireConn(t, admin)
+	go func() {
+		_, err := second.Exec(waiterCtx, "UPDATE accounts SET balance = 0 WHERE id = 1")
+		waiterDone <- err
+	}()
+	var chain tools.BlockingLocksOutput
+	eventually(t, 10*time.Second, "a second waiter to queue behind the first", func() bool {
+		chain = callTool[tools.BlockingLocksOutput](t, session, "blocking_locks", nil)
+		return len(chain.Waits) == 2
+	})
+
+	t.Run("counts sessions queued behind the root blocker through a chain", func(t *testing.T) {
+		i := slices.IndexFunc(chain.Blockers, func(b tools.LockBlocker) bool { return b.PID == holderPID })
+		if i < 0 {
+			t.Fatalf("want the holder among blockers, got %+v", chain.Blockers)
+		}
+		if got := chain.Blockers[i].TotalBlocked; got != 2 {
+			t.Errorf("want total_blocked 2 for the root blocker, got %d (%+v)", got, chain)
+		}
+		j := slices.IndexFunc(chain.Waits, func(w tools.LockWait) bool { return w.PID == secondPID })
+		if j < 0 {
+			t.Errorf("want the second waiter listed, got %+v", chain.Waits)
+		}
 	})
 
 	t.Run("names the waiting session, the table and the root blocker", func(t *testing.T) {
@@ -99,8 +123,10 @@ func TestBlockingLocks(t *testing.T) {
 	})
 
 	mustExecConn(t, holder, "ROLLBACK")
-	if err := <-waiterDone; err != nil {
-		t.Fatalf("waiter should finish after the holder rolls back: %v", err)
+	for range 2 {
+		if err := <-waiterDone; err != nil {
+			t.Fatalf("waiters should finish after the holder rolls back: %v", err)
+		}
 	}
 	mustExecConn(t, bystander, "ROLLBACK")
 }
