@@ -105,8 +105,8 @@ type TableConstraint struct {
 }
 
 type TableActivity struct {
-	SeqScans             int64  `json:"seq_scans"`
-	SeqRowsRead          int64  `json:"seq_rows_read"`
+	SeqScans             int64  `json:"seq_scans" jsonschema:"scans counted per process: a parallel query adds one per worker, so this can exceed the number of queries; compare with calls in slow_queries"`
+	SeqRowsRead          int64  `json:"seq_rows_read" jsonschema:"rows read by all sequential scans together, across parallel workers"`
 	IndexScans           int64  `json:"index_scans"`
 	LiveRows             int64  `json:"live_rows"`
 	DeadRows             int64  `json:"dead_rows"`
