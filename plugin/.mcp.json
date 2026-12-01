@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "pg-doctor": {
+      "command": "pg-doctor",
+      "env": {
+        "DATABASE_URL": "${PG_DOCTOR_DATABASE_URL}"
+      }
+    }
+  }
+}

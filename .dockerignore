@@ -1,0 +1,7 @@
+.git
+evals
+eval-results
+plugin
+demo
+dist
+*.md

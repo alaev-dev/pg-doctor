@@ -1,0 +1,27 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.alaev-dev/pg-doctor",
+  "description": "Read-only PostgreSQL diagnostics for AI agents: slow queries, plans, bloat, locks, replicas.",
+  "repository": {
+    "url": "https://github.com/alaev-dev/pg-doctor",
+    "source": "github"
+  },
+  "version": "0.2.0",
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/alaev-dev/pg-doctor:0.2.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "DATABASE_URL",
+          "description": "Connection string of a PostgreSQL role with pg_monitor and nothing else",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

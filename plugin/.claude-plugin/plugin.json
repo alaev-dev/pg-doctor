@@ -1,0 +1,13 @@
+{
+  "name": "pg-doctor",
+  "version": "0.2.0",
+  "description": "Read-only PostgreSQL diagnostics for Claude Code: the pg-doctor MCP server, a diagnosis skill, a read-only subagent and /pg-health.",
+  "author": {
+    "name": "alaev-dev",
+    "url": "https://github.com/alaev-dev"
+  },
+  "homepage": "https://github.com/alaev-dev/pg-doctor",
+  "repository": "https://github.com/alaev-dev/pg-doctor",
+  "license": "MIT",
+  "keywords": ["postgresql", "mcp", "database", "diagnostics", "performance"]
+}

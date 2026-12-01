@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "pg-doctor": {
+      "type": "http",
+      "url": "http://localhost:8080/mcp",
+      "headers": {
+        "Authorization": "Bearer pgd_demo_local_only"
+      }
+    }
+  }
+}

@@ -25,7 +25,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-var version = "dev"
+var version = "v0.2.0-dev"
 
 const statementTimeout = 5 * time.Second
 

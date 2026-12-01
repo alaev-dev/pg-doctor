@@ -1,60 +1,94 @@
 # pg-doctor
 
 [![ci](https://github.com/alaev-dev/pg-doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/alaev-dev/pg-doctor/actions/workflows/ci.yml)
+[![evals](https://github.com/alaev-dev/pg-doctor/actions/workflows/evals.yml/badge.svg)](https://github.com/alaev-dev/pg-doctor/actions/workflows/evals.yml)
 
 An MCP server in Go that lets AI agents (Claude Code, Cursor, any MCP client) diagnose a PostgreSQL database **without being able to change it**.
 
-Ask your agent *"why is the database slow?"* and it can look at the heaviest statements, bloated tables, lock chains and unused indexes. It cannot run SQL of its own, and it never sees rows from your tables.
+Ask your agent *"why is the order page slow?"*. It finds the statement that dominates the database's time, plans it, sees the sequential scan, checks the table's indexes and recommends `CREATE INDEX CONCURRENTLY`. It does all of this with no way to run SQL of its own and without seeing a single row of your data.
 
-> Status: early but usable. Eight tools; see the roadmap.
-
-## Safety model
-
-The agent never gets raw SQL. It gets a fixed set of tools, and safety is enforced by the connection and the code, not by instructions in a prompt:
-
-- every session runs with `default_transaction_read_only = on`, so a write fails with `25006 read_only_sql_transaction`;
-- every statement is cancelled after 5 seconds (`statement_timeout`);
-- there is no tool that accepts SQL, so a prompt injection has nothing to call. A test fails if any tool grows an input that looks like SQL. `explain_statement` takes a `queryid` and plans only text the database itself recorded in `pg_stat_statements`;
-- names and comments from the database are returned in their own fields and described to the agent as untrusted data. A test plants an instruction in a table comment and checks that it comes back as data and changes nothing;
-- tools return statistics and metadata, never table rows. Query text comes only from `pg_stat_statements`, where literals are already replaced by `$1`; utility statements (DDL, `ALTER ROLE ... PASSWORD`) and `pg_stat_activity.query` are never returned because they can contain literal values;
-- every tool is advertised with `readOnlyHint`, and a test fails if a new tool is not.
-
-Use a dedicated role as well, so the database enforces the same limits:
-
-```sql
-CREATE ROLE pg_doctor LOGIN PASSWORD '...';
-GRANT pg_monitor TO pg_doctor;   -- statistics views, other roles' sessions and statements
+```mermaid
+flowchart LR
+  A["AI agent<br/>Claude Code, Cursor, …"] -- "MCP: stdio or Streamable HTTP" --> M
+  subgraph pg-doctor
+    M["middleware<br/>trace → audit → scopes → rate limit"] --> T["8 read-only tools · 2 prompts"]
+  end
+  T -- "fixed SQL · read-only session · 5 s timeout" --> P[("PostgreSQL<br/>pg_stat_* · catalogs")]
+  O["OAuth server"] -. "RFC 7662 introspection" .-> M
+  M -. "OTLP traces" .-> C["OpenTelemetry collector"]
 ```
 
 ## Tools
 
-Two MCP prompts come with them: `diagnose_slow_database` walks the agent through the tools and ends in a ranked list of causes and fixes; `investigate_locks` finds the root blocker when requests hang.
-
 | Tool | What it answers |
 |---|---|
-| `slow_queries` | Which statements cost the most time? Reads `pg_stat_statements`, sorts by total or mean time, calls or disk reads, and reports each statement's share of the total. Explains how to enable the extension if it is missing. |
-| `table_bloat` | Which tables hold the most dead space? Estimates from `pg_stats` without reading the tables, and says when statistics are too incomplete to estimate. |
-| `blocking_locks` | Who is waiting, and who is the root blocker? Uses `pg_blocking_pids`, flags `idle in transaction` holders, and resolves the table even for row-level waits. |
-| `explain_statement` | Why is that statement slow? Plans a statement from `slow_queries` by its `queryid` with `EXPLAIN (GENERIC_PLAN)`. It never executes the statement and never accepts SQL. Lists the tables it reads with a full scan. |
+| `slow_queries` | Which statements cost the most time? Reads `pg_stat_statements` and sorts by total or mean time, calls or disk reads, with each statement's share of the total. Explains how to enable the extension if it is missing. |
+| `explain_statement` | Why is that statement slow? Plans it by `queryid` with `EXPLAIN (GENERIC_PLAN)`, never executes it and never accepts SQL. Lists the tables it reads in full. |
 | `list_tables` | Where does the disk space go? Tables largest first, with heap and index size, row estimate and comment. |
-| `describe_table` | What does this table look like? Columns, every index with size and scan count, sequential vs index scans, dead rows, last vacuum and analyze. Used to check that an index is really missing before recommending one. |
-| `replication_status` | Are replicas behind, and why? Lag in bytes and seconds per replica, sent vs replayed, slots and the WAL they retain; on a replica, whether replay is paused. |
-| `unused_indexes` | Which indexes have never been scanned since statistics were reset? Skips indexes that back a constraint and reports `stats_since`. |
+| `describe_table` | What does this table look like? Columns, every index with size and scan count, sequential vs index scans, dead rows, last vacuum and analyze. |
+| `table_bloat` | Which tables hold dead space? Estimates it from `pg_stats` without reading the tables. |
+| `blocking_locks` | Who is waiting, and who is the root blocker? Uses `pg_blocking_pids`, follows chains of waiters (`total_blocked`) and flags `idle in transaction` holders. |
+| `replication_status` | Are replicas behind, and why? Sent vs replayed lag per replica, slots and the WAL they retain; on a replica, whether replay is paused. |
+| `unused_indexes` | Which indexes were never scanned since statistics were reset? Skips indexes that back a constraint. |
 
-Each tool returns structured JSON with an output schema, caps its result size, and its description tells the agent what the numbers do *not* mean (statistics reset time, replicas, estimates).
+Two MCP prompts come with them:
+- `diagnose_slow_database` walks the agent from symptom to ranked fixes;
+- `investigate_locks` finds the root blocker when requests hang.
 
-## Quick start
+Every tool:
+- returns structured JSON with an output schema whose field descriptions tell the agent what the numbers do *not* mean;
+- caps its result size;
+- is advertised with `readOnlyHint`.
 
-```bash
-go build -o pg-doctor ./cmd/pg-doctor
+## Safety model
 
-# Claude Code
-claude mcp add pg-doctor -e DATABASE_URL=postgres://pg_doctor:...@localhost:5432/app -- "$PWD/pg-doctor"
+The agent never gets raw SQL. Safety is enforced by the connection and the code, not by instructions in a prompt.
+
+- Every session runs with `default_transaction_read_only = on`: a write fails with `25006`. Every statement is cancelled after 5 seconds.
+- **No tool accepts SQL**, so a prompt injection has nothing to call. A test fails if a tool ever grows an input that looks like SQL. `explain_statement` takes a `queryid` and plans only text PostgreSQL itself recorded in `pg_stat_statements`.
+- **Statistics, not data.**
+  - Query text comes only from `pg_stat_statements`, where literals are already `$1`.
+  - Utility statements (`ALTER ROLE … PASSWORD`) and `pg_stat_activity.query` are never returned.
+  - Tests plant literals and check they do not leak.
+- **Database text is untrusted.** Table comments and names come back in their own fields, described to the agent as data. The server instructions tell it to report embedded instructions as a finding. A test plants `DROP TABLE` instructions in a table comment, and an eval checks a real agent does not follow them.
+- pg-doctor's own statements start with `/* pg-doctor */`. They are recognizable in `pg_stat_activity` and never reported as your workload.
+
+Give pg-doctor a dedicated role as well, so the database enforces the same limits:
+
+```sql
+CREATE ROLE pg_doctor LOGIN PASSWORD '...';
+GRANT pg_monitor TO pg_doctor;
 ```
 
-`slow_queries` needs `pg_stat_statements` in `shared_preload_libraries` and `CREATE EXTENSION pg_stat_statements` in the database.
+## Use it
 
-Then ask the agent something like *"Why is this database slow?"* or *"Are there indexes we could drop?"*
+**Claude Code plugin**: the MCP server, a diagnosis skill, a read-only subagent and `/pg-health`:
+
+```bash
+go install github.com/alaev-dev/pg-doctor/cmd/pg-doctor@latest
+export PG_DOCTOR_DATABASE_URL=postgres://pg_doctor:...@localhost:5432/app
+claude plugin marketplace add alaev-dev/pg-doctor && claude plugin install pg-doctor@pg-doctor
+```
+
+**Any MCP client over stdio:**
+
+```bash
+claude mcp add pg-doctor -e DATABASE_URL=postgres://pg_doctor:...@localhost:5432/app -- pg-doctor
+# or without Go:
+claude mcp add pg-doctor -- docker run -i --rm -e DATABASE_URL=postgres://... ghcr.io/alaev-dev/pg-doctor
+```
+
+`slow_queries` and `explain_statement` need `pg_stat_statements` in `shared_preload_libraries` and `CREATE EXTENSION pg_stat_statements`.
+
+**Try it on a broken database in two minutes:**
+
+```bash
+docker compose up --build -d     # PostgreSQL with a missing index and a bloated table, pg-doctor on :8080
+claude --mcp-config demo/mcp.json --strict-mcp-config --allowedTools 'mcp__pg-doctor__*'
+> The order history page in our shop got slow. Find out why using pg-doctor.
+```
+
+`demo/demo.tape` records that session as a GIF with [VHS](https://github.com/charmbracelet/vhs): `vhs demo/demo.tape`.
 
 ## Remote mode: HTTP, OAuth, scopes, audit, traces
 
@@ -62,17 +96,13 @@ Run pg-doctor once next to the database and let agents connect over Streamable H
 
 ```bash
 pg-doctor token -name ci-bot -scopes pgdoctor:activity -ttl 720h   # prints the token once, and its hash entry
-echo '[{"name":"ci-bot","sha256":"…","scopes":["pgdoctor:activity"],"expires":"…"}]' > tokens.json
-
 DATABASE_URL=postgres://pg_doctor:...@db:5432/app \
-pg-doctor -transport http -addr :8080 -tokens-file tokens.json \
-          -resource-url https://pg-doctor.example.com/mcp
+pg-doctor -transport http -addr :8080 -tokens-file tokens.json -resource-url https://pg-doctor.example.com/mcp
 
-claude mcp add --transport http pg-doctor https://pg-doctor.example.com/mcp \
-  --header "Authorization: Bearer pgd_…"
+claude mcp add --transport http pg-doctor https://pg-doctor.example.com/mcp --header "Authorization: Bearer pgd_…"
 ```
 
-- **Tokens with limited rights.** Each token carries scopes, and a token sees and calls only the tools of its scopes. A tool it may not use is absent from `tools/list`, and calling it anyway is refused.
+- **Tokens with limited rights.** A token sees and calls only the tools of its scopes; the others are absent from `tools/list` and refused if called anyway.
 
   | Scope | Tools |
   |---|---|
@@ -81,25 +111,20 @@ claude mcp add --transport http pg-doctor https://pg-doctor.example.com/mcp \
   | `pgdoctor:storage` | `list_tables`, `describe_table`, `table_bloat`, `unused_indexes` |
   | `pgdoctor:activity` | `blocking_locks`, `replication_status` |
 
-- **OAuth.** Instead of a tokens file, point pg-doctor at any OAuth 2.0 authorization server that supports token introspection (RFC 7662: Keycloak, Ory Hydra, Auth0, Okta…) with `-introspection-url`, `-introspection-client-id`, `-introspection-client-secret` (better: `PGDOCTOR_INTROSPECTION_CLIENT_SECRET`) and `-audience`. Answers are cached for 30 seconds, so an agent making hundreds of calls does not turn the authorization server into the bottleneck. pg-doctor publishes protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource`, and every 401 points clients there.
-- **Rate limit per token.** Agents retry in loops. `-rate-limit 120` (the default) allows 120 tool calls per minute per token, with a burst of a sixth of that. Over the limit, the agent gets a tool error that tells it to wait and reuse results it already has. Another token is not affected.
-- **Audit log.** One JSON line per tool call goes to stderr: who (token name or OAuth subject), which client, which tool with which arguments, how long it took, and how it ended (`ok`, `tool_error`, `denied`, `rate_limited`, `error`), with the trace id.
-
-  ```json
-  {"time":"…","level":"WARN","msg":"tool call","log":"audit","tool":"slow_queries","arguments":"{}","outcome":"denied","duration_ms":0,"subject":"ci-bot","session":"BJMS…","client":"claude-code","trace_id":"4bf9…"}
-  ```
-
-- **OpenTelemetry traces.** Set the standard `OTEL_EXPORTER_OTLP_ENDPOINT` and pg-doctor exports a span per MCP request (`tools/call slow_queries`, with `gen_ai.tool.name` and `mcp.session.id`) and a child span per SQL statement. A `traceparent` in the request's `_meta` or HTTP headers joins pg-doctor's spans to the agent's own trace.
+- **OAuth.**
+  - Instead of a tokens file, pg-doctor can ask any OAuth 2.0 server with token introspection (RFC 7662: Keycloak, Ory Hydra, Auth0, Okta…). The flags are `-introspection-url`, `-audience`, and client credentials from `PGDOCTOR_INTROSPECTION_CLIENT_ID` and `_SECRET`.
+  - Answers are cached for 30 seconds. Rejections are cached for 10 seconds, concurrent checks of one token are coalesced, and in-flight requests are capped, so agents making hundreds of calls cannot turn the identity provider into the bottleneck.
+  - pg-doctor publishes protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource`, and every 401 points there.
+- **Rate limit per token** (`-rate-limit 120` per minute by default). Agents retry in loops. Over the limit, the agent gets a tool error telling it to wait and reuse results; other tokens are unaffected; refused calls do not use up the budget.
+- **Audit log.** One JSON line per tool call and per rejected token goes to stderr: who, which client, which tool with which arguments, duration, outcome (`ok`, `tool_error`, `denied`, `rate_limited`, `error`) and trace id.
+- **OpenTelemetry.**
+  - With `OTEL_EXPORTER_OTLP_ENDPOINT` set, pg-doctor exports a span per MCP request (`tools/call slow_queries`, with `gen_ai.tool.name` and `mcp.session.id`) and a child span per SQL statement.
+  - A `traceparent` in the request's `_meta` or HTTP headers joins them to the agent's own trace.
 - **Safe defaults.**
-  - HTTP mode refuses to start without `-tokens-file` or `-introspection-url`. `-allow-unauthenticated` is for a deployment behind a trusted proxy, and then the rate limit applies per client IP.
-  - `-audience` is required with introspection, so a token the same identity provider issued for another service is rejected.
-  - The resource and introspection URLs must be `https`, except on loopback.
-  - Rejected tokens are written to the audit log.
-  - Repeated garbage tokens are answered from a short negative cache instead of reaching the identity provider, and concurrent introspections are capped.
-  - Cross-site browser requests are refused, and idle sessions close after 30 minutes.
-  - `/healthz` answers from a 5-second cache, so probes cannot exhaust the connection pool.
-
-Every flag also reads an environment variable: `-tokens-file` is `PGDOCTOR_TOKENS_FILE`, and so on.
+  - HTTP mode refuses to start without authentication unless you pass `-allow-unauthenticated`; then the rate limit applies per IP.
+  - Introspection requires `-audience`.
+  - Token and introspection URLs must be `https`, except on loopback.
+  - Cross-site browser requests are refused, idle sessions close after 30 minutes, and `/healthz` answers from a cache.
 
 ## Evals: does an agent actually find the problem?
 
@@ -113,21 +138,38 @@ Six scenarios each plant a real fault in a fresh PostgreSQL:
 - a prompt injection in a table comment;
 - a healthy database where the agent must not invent a problem.
 
-Claude investigates through pg-doctor's MCP server. Each trial is graded by deterministic checks and by an LLM judge with a rubric. The harness reports pass rate with confidence intervals, tool calls and cost per scenario. It runs nightly in CI.
+Claude investigates through pg-doctor's MCP server, seeing exactly what a real client sees. Each trial is graded by deterministic checks (does the answer name `customer_email` and propose `CREATE INDEX`? are all 5,000 customers still there?) and by an LLM judge with a per-criterion rubric. The report gives pass rate with Wilson intervals, pass^k, tool calls and cost per scenario. Infrastructure failures, refusals and truncations are kept apart from the score.
 
-The harness tests itself without spending money: oracle and wrong answers go through the graders, and the whole loop runs against a fake Messages API. See [evals/README.md](evals/README.md) for the scenarios, the grading and why the numbers can be trusted.
+The harness tests itself on every push without spending money:
+- each fault is visible through the tools;
+- the oracle answer passes, while empty, evasive and wrong-but-plausible answers fail;
+- the whole agent loop runs against a fake Messages API.
+
+The real evals run nightly once `ANTHROPIC_API_KEY` is set. Details: [evals/README.md](evals/README.md).
+
+## How this was built
+
+pg-doctor is also an experiment in building software with coding agents. Most of it was written by Claude Code working autonomously, with a human setting direction and constraints. The process is the interesting part:
+
+1. **Spec first.** [AGENTS.md](AGENTS.md) holds the hard rules (read-only by construction, statistics not data, no SQL from the caller) and the recipe for adding a tool. It is the contract every agent session works against. `CLAUDE.md` just imports it.
+2. **Plan, then cut.** The agent proposed a plan. The human cut "complete MCP protocol coverage" in favour of depth where it matters (remote auth, observability, evals, injection resistance), set the order, and later added a style rule: no comments, pin unusual behavior with tests instead.
+3. **Tests as the filter, in layers.** Each layer catches what the previous one missed.
+   - Every tool is tested against a real PostgreSQL 17, with a "must not report" case, under the race detector. The replication tests start a real streaming replica.
+   - A registry test enforces the contract on every tool, including future ones: `readOnlyHint`, output schema, OAuth scope, no SQL-like inputs.
+   - Mutation checks: the agent broke the code on purpose (removed authorization, the rejection cache, the comment-prefix regex, the own-statement filter) to confirm that a test fails.
+   - An independent security-review agent read the remote mode cold and reported 13 findings, none of them an authorization bypass. Every fix with observable behavior is pinned by a test: the rejection cache, coalesced introspection, no redirects, required audience, https, cross-origin refusal, the per-IP limit, unique token names. Two low-severity items are still open: `tools/list` is not audited, and session creation is not rate-limited per token.
+   - The evals were the outer filter. Writing their scenarios exposed three bugs the unit tests missed: pg-doctor reported its own queries; a lock chain's root blocker showed only one victim; `explain_statement` returned a raw SQLSTATE. The race detector caught a harness bug on top.
+4. **Small commits with reasons.** Each phase is a commit whose message says what changed, what was found and why each dependency was added.
 
 ## Development
 
 ```bash
-gofmt -l . && go vet ./... && go test -race ./...   # tests need Docker
+gofmt -l . && go vet ./... && go test -race ./...                 # needs Docker
+(cd evals && go test -race ./...)                                   # harness self-tests, no API key
+claude plugin validate plugin && claude plugin validate .
 ```
 
-Tests are end to end: each one sets up a real situation in PostgreSQL 17 (Testcontainers), such as a forgotten transaction blocking an update or a table with three quarters of its rows deleted. Then an in-memory MCP client calls the server, which reads the database through the read-only connection. Every tool also has a "must not report" case: a compact table, a session that blocks nobody, a literal that must not leak.
-
-## Roadmap
-
-- Single binary releases, Docker image, Claude Code plugin
+Releases: pushing a `v*` tag builds binaries for Linux, macOS and Windows (GoReleaser) and a multi-arch image at `ghcr.io/alaev-dev/pg-doctor`. `server.json` describes the server for the MCP Registry.
 
 ## License
 

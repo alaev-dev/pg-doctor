@@ -1,0 +1,19 @@
+{
+  "name": "pg-doctor",
+  "owner": {
+    "name": "alaev-dev",
+    "url": "https://github.com/alaev-dev"
+  },
+  "metadata": {
+    "description": "Read-only PostgreSQL diagnostics for AI agents."
+  },
+  "plugins": [
+    {
+      "name": "pg-doctor",
+      "source": "./plugin",
+      "description": "The pg-doctor MCP server with a diagnosis skill, a read-only subagent and /pg-health.",
+      "version": "0.2.0",
+      "category": "database"
+    }
+  ]
+}
