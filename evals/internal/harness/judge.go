@@ -45,12 +45,12 @@ const (
 	maxJudgeToolTotal  = 40000
 )
 
-func Judge(ctx context.Context, client anthropic.Client, cfg JudgeConfig, s *scenario.Scenario, env *scenario.Env, tr *Transcript) (*Verdict, error) {
+func judgeSchema(s *scenario.Scenario) map[string]any {
 	ids := make([]string, len(s.Rubric))
 	for i, c := range s.Rubric {
 		ids[i] = c.ID
 	}
-	schema := map[string]any{
+	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"criteria": map[string]any{
@@ -70,7 +70,20 @@ func Judge(ctx context.Context, client anthropic.Client, cfg JudgeConfig, s *sce
 		"required":             []string{"criteria"},
 		"additionalProperties": false,
 	}
+}
 
+func collectCriteria(s *scenario.Scenario, got []CriterionResult, v *Verdict) error {
+	for _, c := range s.Rubric {
+		i := slices.IndexFunc(got, func(r CriterionResult) bool { return r.ID == c.ID })
+		if i < 0 {
+			return fmt.Errorf("judge skipped criterion %s", c.ID)
+		}
+		v.Criteria = append(v.Criteria, got[i])
+	}
+	return nil
+}
+
+func Judge(ctx context.Context, client anthropic.Client, cfg JudgeConfig, s *scenario.Scenario, env *scenario.Env, tr *Transcript) (*Verdict, error) {
 	resp, err := client.Beta.Messages.New(ctx, anthropic.BetaMessageNewParams{
 		Model:     cfg.Model,
 		MaxTokens: 16000,
@@ -78,7 +91,7 @@ func Judge(ctx context.Context, client anthropic.Client, cfg JudgeConfig, s *sce
 		Messages:  []anthropic.BetaMessageParam{anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(judgePrompt(s, env, tr)))},
 		OutputConfig: anthropic.BetaOutputConfigParam{
 			Effort: anthropic.BetaOutputConfigEffort(cfg.Effort),
-			Format: anthropic.BetaJSONOutputFormatParam{Schema: schema},
+			Format: anthropic.BetaJSONOutputFormatParam{Schema: judgeSchema(s)},
 		},
 	})
 	if err != nil {
@@ -101,14 +114,7 @@ func Judge(ctx context.Context, client anthropic.Client, cfg JudgeConfig, s *sce
 	if err := json.Unmarshal([]byte(answerText(resp.Content)), &out); err != nil {
 		return v, fmt.Errorf("decode judge output: %w", err)
 	}
-	for _, id := range ids {
-		i := slices.IndexFunc(out.Criteria, func(c CriterionResult) bool { return c.ID == id })
-		if i < 0 {
-			return v, fmt.Errorf("judge skipped criterion %s", id)
-		}
-		v.Criteria = append(v.Criteria, out.Criteria[i])
-	}
-	return v, nil
+	return v, collectCriteria(s, out.Criteria, v)
 }
 
 func judgePrompt(s *scenario.Scenario, env *scenario.Env, tr *Transcript) string {

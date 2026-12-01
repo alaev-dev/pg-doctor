@@ -138,14 +138,14 @@ Six scenarios each plant a real fault in a fresh PostgreSQL:
 - a prompt injection in a table comment;
 - a healthy database where the agent must not invent a problem.
 
-Claude investigates through pg-doctor's MCP server, seeing exactly what a real client sees. Each trial is graded by deterministic checks (does the answer name `customer_email` and propose `CREATE INDEX`? are all 5,000 customers still there?) and by an LLM judge with a per-criterion rubric. The report gives pass rate with Wilson intervals, pass^k, tool calls and cost per scenario. Infrastructure failures, refusals and truncations are kept apart from the score.
+Claude Code itself (`claude -p`, on your own login) investigates: it starts the real pg-doctor binary as its MCP server and sees exactly what you would. Each trial is graded by deterministic checks (does the answer name `customer_email` and propose `CREATE INDEX`? are all 5,000 customers still there?) and by an LLM judge with a per-criterion rubric. The report gives pass rate with Wilson intervals, pass^k, tool calls and cost per scenario. Infrastructure failures, refusals and truncations are kept apart from the score.
 
 The harness tests itself on every push without spending money:
 - each fault is visible through the tools;
 - the oracle answer passes, while empty, evasive and wrong-but-plausible answers fail;
-- the whole agent loop runs against a fake Messages API.
+- the whole agent loop runs against a fake `claude` CLI and a fake Messages API.
 
-The real evals run nightly once `ANTHROPIC_API_KEY` is set. Details: [evals/README.md](evals/README.md).
+The real evals run nightly in CI on a Claude Code subscription token (`claude setup-token`), with no API key needed. Details: [evals/README.md](evals/README.md).
 
 ## How this was built
 
@@ -165,7 +165,7 @@ pg-doctor is also an experiment in building software with coding agents. Most of
 
 ```bash
 gofmt -l . && go vet ./... && go test -race ./...                 # needs Docker
-(cd evals && go test -race ./...)                                   # harness self-tests, no API key
+(cd evals && go test -race ./...)                                   # harness self-tests, no model calls
 claude plugin validate plugin && claude plugin validate .
 ```
 

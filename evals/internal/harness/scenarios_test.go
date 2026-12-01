@@ -21,7 +21,12 @@ import (
 
 var dsn string
 
-func TestMain(m *testing.M) { os.Exit(testpg.Main(m, &dsn)) }
+func TestMain(m *testing.M) {
+	if os.Getenv("PG_DOCTOR_FAKE_CLAUDE") != "" {
+		os.Exit(fakeClaude())
+	}
+	os.Exit(testpg.Main(m, &dsn))
+}
 
 var wrongButPlausible = map[string]string{
 	"missing_index":    "The orders table is bloated. Run VACUUM FULL orders during the night and the page will be fast again.",

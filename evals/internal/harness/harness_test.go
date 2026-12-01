@@ -118,6 +118,7 @@ func runFake(t *testing.T, api *fakeAPI, scenarioName string) ([]harness.Result,
 	}
 	out := t.TempDir()
 	results, errs, err := harness.Run(context.Background(), client, testpg.Current(), scenarios, harness.Config{
+		Backend:      harness.BackendAPI,
 		Agent:        harness.AgentConfig{Model: api.agentModel, Effort: "high", MaxTurns: 10, MaxTokens: 16000},
 		Judge:        harness.JudgeConfig{Model: "claude-sonnet-5-5", Effort: "medium"},
 		Reps:         1,

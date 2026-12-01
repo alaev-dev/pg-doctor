@@ -39,7 +39,7 @@ gofmt -l . && go vet ./... && go test -race ./...
 claude plugin validate plugin && claude plugin validate .   # when plugin/ changed
 ```
 
-All must be clean. Tests need Docker. Evals tests use a fake model API and cost nothing; real eval runs (`go run ./cmd/pg-doctor-evals`) spend money and need `ANTHROPIC_API_KEY`.
+All must be clean. Tests need Docker. Evals tests use a fake `claude` CLI and a fake model API and cost nothing. Real eval runs (`go run ./cmd/pg-doctor-evals`) drive `claude -p` on the logged-in Claude Code account; never require an `ANTHROPIC_API_KEY`.
 
 ## Style
 

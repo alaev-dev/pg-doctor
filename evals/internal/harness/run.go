@@ -17,7 +17,14 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+const (
+	BackendClaudeCode = "claude-code"
+	BackendAPI        = "api"
+)
+
 type Config struct {
+	Backend      string
+	ClaudeCode   ClaudeCode
 	Agent        AgentConfig
 	Judge        JudgeConfig
 	Reps         int
@@ -110,24 +117,32 @@ func runTrial(ctx context.Context, client anthropic.Client, cluster *testpg.Clus
 	}
 	defer env.Cleanup()
 
-	pool, err := db.Connect(ctx, env.DSN, 5*time.Second)
-	if err != nil {
-		return nil, fail("setup", err)
-	}
-	defer pool.Close()
-	session, err := connect(ctx, server.New(pool, server.Options{Version: "eval"}))
-	if err != nil {
-		return nil, fail("setup", err)
-	}
-	defer session.Close()
-
 	trialCtx, cancel := context.WithTimeout(ctx, cfg.TrialTimeout)
 	defer cancel()
-	tr, err := RunAgent(trialCtx, client, cfg.Agent, session, s.Question)
+	var (
+		tr     *Transcript
+		runErr error
+	)
+	if cfg.Backend == BackendAPI {
+		pool, err := db.Connect(ctx, env.DSN, 5*time.Second)
+		if err != nil {
+			return nil, fail("setup", err)
+		}
+		defer pool.Close()
+		session, err := connect(ctx, server.New(pool, server.Options{Version: "eval"}))
+		if err != nil {
+			return nil, fail("setup", err)
+		}
+		defer session.Close()
+		tr, runErr = RunAgent(trialCtx, client, cfg.Agent, session, s.Question)
+	} else {
+		tr, runErr = cfg.ClaudeCode.Investigate(trialCtx, cfg.Agent, env.DSN, s.Question)
+	}
+	err = runErr
 	transcript := filepath.Join("transcripts", fmt.Sprintf("%s-%d.json", s.Name, rep))
 	writeJSON(filepath.Join(cfg.OutDir, transcript), tr)
 	if err != nil {
-		class := "api_error"
+		class := "agent_error"
 		switch {
 		case errors.Is(err, errModelMismatch):
 			class = "served_model_mismatch"
@@ -149,7 +164,12 @@ func runTrial(ctx context.Context, client anthropic.Client, cluster *testpg.Clus
 	if tr.Status != StatusOK {
 		return res, nil
 	}
-	verdict, err := Judge(ctx, client, cfg.Judge, s, env, tr)
+	var verdict *Verdict
+	if cfg.Backend == BackendAPI {
+		verdict, err = Judge(ctx, client, cfg.Judge, s, env, tr)
+	} else {
+		verdict, err = cfg.ClaudeCode.Judge(ctx, cfg.Judge, s, env, tr)
+	}
 	if verdict != nil {
 		res.JudgeModel, res.JudgeUsage, res.JudgeCostUSD = verdict.Model, verdict.Usage, verdict.CostUSD
 		res.Criteria = verdict.Criteria
