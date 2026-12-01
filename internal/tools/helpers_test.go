@@ -18,8 +18,6 @@ var dsn string
 
 func TestMain(m *testing.M) { os.Exit(testpg.Main(m, &dsn)) }
 
-// adminPool is a normal read-write connection that tests use to set up a
-// situation in the database. Tools never get one.
 func adminPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	pool, err := pgxpool.New(context.Background(), dsn)
@@ -30,8 +28,6 @@ func adminPool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-// readOnlySession connects the tools to the test database the same way the
-// binary does and returns an in-memory MCP client session for them.
 func readOnlySession(t *testing.T) *mcp.ClientSession {
 	t.Helper()
 	return readOnlySessionFor(t, dsn)
@@ -69,8 +65,6 @@ func newClientSession(t *testing.T, q tools.Querier) *mcp.ClientSession {
 	return session
 }
 
-// callTool calls a tool and decodes its structured output into T. It fails
-// the test if the call or the tool returns an error.
 func callTool[T any](t *testing.T, s *mcp.ClientSession, name string, args map[string]any) T {
 	t.Helper()
 	res, err := s.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
@@ -91,8 +85,6 @@ func callTool[T any](t *testing.T, s *mcp.ClientSession, name string, args map[s
 	return out
 }
 
-// callToolExpectError calls a tool that must fail with a tool error (not a
-// protocol error) and returns the error text the agent would read.
 func callToolExpectError(t *testing.T, s *mcp.ClientSession, name string, args map[string]any) string {
 	t.Helper()
 	res, err := s.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
@@ -122,8 +114,6 @@ func mustExec(t *testing.T, pool *pgxpool.Pool, sql string) {
 	}
 }
 
-// eventually polls check until it returns true or the timeout expires.
-// Statistics in PostgreSQL are updated asynchronously, so tests wait for them.
 func eventually(t *testing.T, timeout time.Duration, what string, check func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)

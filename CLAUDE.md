@@ -35,5 +35,6 @@ All three must be clean. Tests need Docker.
 
 ## Style
 
+- **No comments in code**, doc comments included. When behavior is not obvious, pin it with a test whose name states the behavior (`TestTracedConnectionStaysReadOnly`, `t.Run("caches rejections so garbage tokens do not reach the authorization server")`). Field semantics an agent needs go into `jsonschema` tags, where the agent reads them in the output schema.
 - Wrap errors with context: `fmt.Errorf("query unused indexes: %w", err)`.
 - No new dependencies without a reason in the commit message.

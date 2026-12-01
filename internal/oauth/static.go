@@ -1,10 +1,3 @@
-// Package oauth verifies bearer tokens for pg-doctor's remote mode.
-//
-// Two verifiers are provided. StaticVerifier checks tokens against a file of
-// SHA-256 hashes, for small setups without an identity provider. Introspection
-// asks an OAuth 2.0 authorization server (RFC 7662), so any provider that
-// supports token introspection (Keycloak, Ory Hydra, Auth0, Okta...) can
-// issue tokens for pg-doctor without code changes.
 package oauth
 
 import (
@@ -26,11 +19,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 )
 
-// tokenPrefix makes pg-doctor tokens recognizable to secret scanners.
 const tokenPrefix = "pgd_"
 
-// StaticToken is one entry of the tokens file. Only the hash of the token is
-// stored, so the file itself is not a secret.
 type StaticToken struct {
 	Name    string     `json:"name"`
 	SHA256  string     `json:"sha256"`
@@ -38,7 +28,6 @@ type StaticToken struct {
 	Expires *time.Time `json:"expires,omitempty"`
 }
 
-// NewToken returns a random token and the file entry that grants it.
 func NewToken(name string, scopes []string, expires *time.Time) (token string, entry StaticToken, err error) {
 	if name == "" {
 		return "", StaticToken{}, errors.New("token name must not be empty")
@@ -54,8 +43,6 @@ func NewToken(name string, scopes []string, expires *time.Time) (token string, e
 	return token, StaticToken{Name: name, SHA256: hashToken(token), Scopes: scopes, Expires: expires}, nil
 }
 
-// LoadStaticTokens reads and validates a tokens file: a JSON array of
-// StaticToken.
 func LoadStaticTokens(path string) ([]StaticToken, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -71,8 +58,7 @@ func LoadStaticTokens(path string) ([]StaticToken, error) {
 		if e.Name == "" {
 			return nil, fmt.Errorf("tokens file entry %d: name is empty", i)
 		}
-		// The name is the caller's identity: it binds MCP sessions, the rate
-		// limit and the audit log, so two tokens must not share it.
+
 		if names[e.Name] {
 			return nil, fmt.Errorf("tokens file entry %q: duplicate name", e.Name)
 		}
@@ -94,7 +80,6 @@ func LoadStaticTokens(path string) ([]StaticToken, error) {
 	return entries, nil
 }
 
-// StaticVerifier accepts tokens whose SHA-256 hash is in entries.
 func StaticVerifier(entries []StaticToken) auth.TokenVerifier {
 	return func(_ context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
 		got := hashToken(token)

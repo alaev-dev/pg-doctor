@@ -1,5 +1,3 @@
-// Package tools holds the MCP tools pg-doctor exposes to AI agents.
-// Every tool is read-only and returns statistics, never table rows.
 package tools
 
 import (
@@ -11,13 +9,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// Querier is the part of *pgxpool.Pool the tools need. It keeps tools testable.
 type Querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// Register adds all pg-doctor tools to the server.
 func Register(s *mcp.Server, q Querier) {
 	closedWorld := false
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &closedWorld}
@@ -111,8 +107,6 @@ const (
 	maxLimit     = 100
 )
 
-// clampLimit applies the default and the ceiling every list tool shares, so
-// one call cannot flood the agent's context.
 func clampLimit(n int) int {
 	if n <= 0 {
 		return defaultLimit
@@ -120,7 +114,6 @@ func clampLimit(n int) int {
 	return min(n, maxLimit)
 }
 
-// formatTime renders an optional timestamp as RFC 3339 in UTC, or "" for NULL.
 func formatTime(t *time.Time) string {
 	if t == nil {
 		return ""

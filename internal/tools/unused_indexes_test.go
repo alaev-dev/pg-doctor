@@ -11,8 +11,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// TestUnusedIndexes checks the tool end to end: a real MCP client calls the
-// server, which reads a real PostgreSQL through a read-only connection.
 func TestUnusedIndexes(t *testing.T) {
 	admin := adminPool(t)
 
@@ -59,8 +57,6 @@ func TestUnusedIndexes(t *testing.T) {
 	})
 }
 
-// useIndex runs query with sequential scans disabled, flushes statistics and
-// waits until pg_stat_user_indexes shows a scan of index.
 func useIndex(t *testing.T, pool *pgxpool.Pool, index, query string) {
 	t.Helper()
 	ctx := context.Background()

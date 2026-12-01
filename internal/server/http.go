@@ -18,24 +18,17 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// HTTPOptions configure the remote mode.
 type HTTPOptions struct {
-	// Verifier checks bearer tokens. Nil serves without authentication; the
-	// caller must have asked for that explicitly.
 	Verifier auth.TokenVerifier
-	// ResourceURL is the public URL of the MCP endpoint, for example
-	// https://pg-doctor.example.com/mcp. It is the OAuth resource identifier
-	// and the base for the protected resource metadata URL.
+
 	ResourceURL string
-	// AuthorizationServers are issuer URLs clients can get tokens from.
+
 	AuthorizationServers []string
-	// Health is called by /healthz, usually a database ping.
+
 	Health func(context.Context) error
-	// AuditLog records rejected authentication attempts. Nil discards them.
+
 	AuditLog *slog.Logger
-	// AnonymousRateLimitPerMinute caps HTTP requests per client IP when there
-	// is no Verifier: without tokens there is no caller to limit by. Zero
-	// means no limit.
+
 	AnonymousRateLimitPerMinute int
 }
 
@@ -45,8 +38,6 @@ const (
 	healthCacheTTL = 5 * time.Second
 )
 
-// NewHTTPHandler serves the MCP server over Streamable HTTP at /mcp, the
-// OAuth protected resource metadata (RFC 9728) and a health check.
 func NewHTTPHandler(s *mcp.Server, opts HTTPOptions) (http.Handler, error) {
 	logger := opts.AuditLog
 	if logger == nil {
@@ -55,11 +46,10 @@ func NewHTTPHandler(s *mcp.Server, opts HTTPOptions) (http.Handler, error) {
 	mux := http.NewServeMux()
 	var mcpHandler http.Handler = mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return s },
-		// Idle sessions are closed so clients that never say goodbye do not
-		// accumulate. DNS rebinding protection for localhost is on by default.
+
 		&mcp.StreamableHTTPOptions{SessionTimeout: sessionTimeout},
 	)
-	// Browsers must not drive the endpoint from another origin.
+
 	mcpHandler = http.NewCrossOriginProtection().Handler(mcpHandler)
 
 	if opts.Verifier != nil {
@@ -70,7 +60,7 @@ func NewHTTPHandler(s *mcp.Server, opts HTTPOptions) (http.Handler, error) {
 		metadataURL := (&url.URL{Scheme: res.Scheme, Host: res.Host, Path: metadataPath}).String()
 		mcpHandler = auth.RequireBearerToken(opts.Verifier, &auth.RequireBearerTokenOptions{
 			ResourceMetadataURL: metadataURL,
-			// Static tokens may have no expiry; introspected tokens carry exp.
+
 			AllowMissingExpiration: true,
 			ClockSkew:              30 * time.Second,
 		})(mcpHandler)
@@ -90,8 +80,6 @@ func NewHTTPHandler(s *mcp.Server, opts HTTPOptions) (http.Handler, error) {
 	return mux, nil
 }
 
-// healthHandler answers from a short cache so a flood of probes cannot tie
-// up database connections the tools need.
 func healthHandler(check func(context.Context) error) http.Handler {
 	var (
 		mu      sync.Mutex
@@ -119,8 +107,6 @@ func healthHandler(check func(context.Context) error) http.Handler {
 	})
 }
 
-// logAuthFailures records every request the bearer token check rejected, so
-// token guessing leaves a trace in the audit log.
 func logAuthFailures(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rec := &statusRecorder{ResponseWriter: w}
@@ -153,18 +139,14 @@ func (r *statusRecorder) Write(b []byte) (int, error) {
 	return r.ResponseWriter.Write(b)
 }
 
-// Flush keeps server-sent event streams working through the recorder.
 func (r *statusRecorder) Flush() {
 	if f, ok := r.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
 }
 
-// Unwrap lets http.ResponseController reach the underlying writer.
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
-// limitByIP caps requests per client address. It is only used without
-// authentication, where there is no token to key the limit on.
 func limitByIP(perMinute int, next http.Handler) http.Handler {
 	var (
 		mu       sync.Mutex
@@ -195,8 +177,6 @@ func limitByIP(perMinute int, next http.Handler) http.Handler {
 	})
 }
 
-// ListenAndServe runs handler on addr until ctx is cancelled, then shuts
-// down gracefully.
 func ListenAndServe(ctx context.Context, addr string, handler http.Handler) error {
 	srv := &http.Server{
 		Addr:              addr,
@@ -204,7 +184,6 @@ func ListenAndServe(ctx context.Context, addr string, handler http.Handler) erro
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
-		// No WriteTimeout: responses can be long-lived event streams.
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()

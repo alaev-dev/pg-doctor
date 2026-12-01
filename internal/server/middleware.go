@@ -22,7 +22,6 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// Outcomes recorded in the audit log.
 const (
 	outcomeOK          = "ok"
 	outcomeToolError   = "tool_error"
@@ -31,8 +30,6 @@ const (
 	outcomeRateLimited = "rate_limited"
 )
 
-// callRecord travels down the middleware chain so inner layers can tell the
-// audit log why a call ended the way it did.
 type callRecord struct{ outcome string }
 
 type callRecordKey struct{}
@@ -58,10 +55,6 @@ func callParams(req mcp.Request) *mcp.CallToolParamsRaw {
 	return p
 }
 
-// tracing starts a server span for every MCP request. The parent comes from
-// the W3C traceparent in the request's _meta (the MCP convention) or, over
-// HTTP, from the request headers. Span names and attributes follow the
-// OpenTelemetry semantic conventions for MCP.
 func tracing() mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -119,9 +112,6 @@ func isToolError(res mcp.Result) bool {
 	return ok && r != nil && r.IsError
 }
 
-// audit writes one structured log line per tool call: who called which tool
-// with which arguments, how long it took and how it ended. It goes to stderr
-// (stdout is the MCP protocol over stdio).
 func audit(logger *slog.Logger) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -175,8 +165,6 @@ func audit(logger *slog.Logger) mcp.Middleware {
 	}
 }
 
-// subject names the caller for the audit log: the token's user over HTTP,
-// "local" over stdio where whoever started the process is the caller.
 func subject(req mcp.Request) string {
 	if ti := tokenInfo(req); ti != nil && ti.UserID != "" {
 		return ti.UserID
@@ -184,9 +172,6 @@ func subject(req mcp.Request) string {
 	return "local"
 }
 
-// authorize hides and refuses tools the caller's token has no scope for.
-// Requests without a token come over stdio and get every tool: whoever can
-// start the process already holds the database credentials.
 func authorize() mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -225,9 +210,6 @@ func authorize() mcp.Middleware {
 	}
 }
 
-// rateLimit caps tool calls per token. Agents retry in loops and can issue
-// hundreds of calls a minute; each call is real load on the database. The
-// limit is returned as a tool error, so the agent reads it and slows down.
 func rateLimit(perMinute, burst int) mcp.Middleware {
 	if perMinute <= 0 {
 		return func(next mcp.MethodHandler) mcp.MethodHandler { return next }
@@ -270,8 +252,6 @@ func rateLimit(perMinute, burst int) mcp.Middleware {
 	}
 }
 
-// toolName bounds the client-supplied tool name before it reaches logs,
-// span names and error messages.
 func toolName(p *mcp.CallToolParamsRaw) string { return truncate(p.Name, 128) }
 
 func resultText(r *mcp.CallToolResult) string {

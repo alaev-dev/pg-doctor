@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,11 +35,9 @@ var dsn string
 
 func TestMain(m *testing.M) { os.Exit(testpg.Main(m, &dsn)) }
 
-// remote is a pg-doctor HTTP server with static tokens, as it runs in
-// production, plus everything it wrote to the audit log.
 type remote struct {
 	url    string
-	tokens map[string]string // name -> token
+	tokens map[string]string
 	audit  *syncBuffer
 }
 
@@ -140,7 +139,7 @@ func TestHTTPRefusesCrossOriginRequests(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodPost, r.url+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
 	req.Header.Set("Authorization", "Bearer "+r.tokens["full-access"])
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Sec-Fetch-Site", "cross-site") // what a browser sends from another site
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -256,7 +255,6 @@ func TestRateLimitPerToken(t *testing.T) {
 		t.Fatalf("want a rate limit tool error the agent can read, got %+v", res)
 	}
 
-	// The budget is per token: another caller is not affected.
 	res, err = r.connect(t, "full-access").CallTool(ctx, &mcp.CallToolParams{Name: "blocking_locks"})
 	if err != nil || res.IsError {
 		t.Fatalf("another token must not be limited: %v %+v", err, res)
@@ -287,7 +285,7 @@ func TestTracesToolCallsAndTheirSQL(t *testing.T) {
 	previous := otel.GetTracerProvider()
 	otel.SetTracerProvider(provider)
 	t.Cleanup(func() { otel.SetTracerProvider(previous) })
-	if _, err := telemetry.Setup(context.Background(), "test"); err != nil { // installs the W3C propagator
+	if _, err := telemetry.Setup(context.Background(), "test"); err != nil {
 		t.Fatalf("telemetry setup: %v", err)
 	}
 
@@ -298,8 +296,6 @@ func TestTracesToolCallsAndTheirSQL(t *testing.T) {
 	t.Cleanup(pool.Close)
 	session := inMemorySession(t, server.New(pool, server.Options{Version: "test"}))
 
-	// The agent's host passes its trace context in _meta, so pg-doctor's
-	// spans join the agent's trace.
 	const parentTrace = "4bf92f3577b34da6a3ce929d0e0e4736"
 	_, err = session.CallTool(context.Background(), &mcp.CallToolParams{
 		Name: "table_bloat",
@@ -364,8 +360,6 @@ func TestPrompts(t *testing.T) {
 	}
 }
 
-// --- helpers ---
-
 func readOnlyPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	pool, err := db.Connect(context.Background(), dsn, 5*time.Second)
@@ -393,11 +387,17 @@ func inMemorySession(t *testing.T, s *mcp.Server) *mcp.ClientSession {
 	return cs
 }
 
-type bearer struct{ token string }
+type bearer struct {
+	token   string
+	headers map[string]string
+}
 
 func (b bearer) RoundTrip(req *http.Request) (*http.Response, error) {
 	req = req.Clone(req.Context())
 	req.Header.Set("Authorization", "Bearer "+b.token)
+	for k, v := range b.headers {
+		req.Header.Set(k, v)
+	}
 	return http.DefaultTransport.RoundTrip(req)
 }
 
@@ -432,7 +432,6 @@ func text(res *mcp.CallToolResult) string {
 	return s
 }
 
-// syncBuffer collects audit log lines written from server goroutines.
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -478,4 +477,110 @@ func hasAttr(attrs []attribute.KeyValue, key, value string) bool {
 	return slices.ContainsFunc(attrs, func(a attribute.KeyValue) bool {
 		return string(a.Key) == key && a.Value.AsString() == value
 	})
+}
+
+func TestRefusedCallsDoNotUseTheRateLimit(t *testing.T) {
+	r := startRemote(t, 60, 1)
+	bot := r.connect(t, "activity-bot")
+	ctx := context.Background()
+	for range 3 {
+		if _, err := bot.CallTool(ctx, &mcp.CallToolParams{Name: "slow_queries"}); err == nil {
+			t.Fatal("slow_queries must be refused for activity-bot")
+		}
+	}
+	res, err := bot.CallTool(ctx, &mcp.CallToolParams{Name: "blocking_locks"})
+	if err != nil || res.IsError {
+		t.Fatalf("refused calls used up the budget: %v %+v", err, res)
+	}
+}
+
+func TestStdioCallsAreAuditedAsLocal(t *testing.T) {
+	audit := &syncBuffer{}
+	s := server.New(readOnlyPool(t), server.Options{Version: "test", AuditLog: slog.New(slog.NewJSONHandler(audit, nil))})
+	if _, err := inMemorySession(t, s).CallTool(context.Background(), &mcp.CallToolParams{Name: "blocking_locks"}); err != nil {
+		t.Fatalf("call: %v", err)
+	}
+	if !hasEntry(audit.entries(t), "local", "blocking_locks", "ok") {
+		t.Errorf("want subject local in %v", audit.entries(t))
+	}
+}
+
+func TestTraceContextFromHTTPHeaders(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+	t.Cleanup(func() { otel.SetTracerProvider(previous) })
+	if _, err := telemetry.Setup(context.Background(), "test"); err != nil {
+		t.Fatalf("telemetry setup: %v", err)
+	}
+	r := startRemote(t, 0, 0)
+	const parentTrace = "0af7651916cd43dd8448eb211c80319c"
+	transport := &mcp.StreamableClientTransport{
+		Endpoint: r.url + "/mcp",
+		HTTPClient: &http.Client{Transport: bearer{
+			token:   r.tokens["full-access"],
+			headers: map[string]string{"traceparent": "00-" + parentTrace + "-b7ad6b7169203331-01"},
+		}},
+		MaxRetries: -1,
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test-agent", Version: "test"}, nil).Connect(context.Background(), transport, nil)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	if _, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "list_tables"}); err != nil {
+		t.Fatalf("call: %v", err)
+	}
+	i := slices.IndexFunc(recorder.Ended(), func(s sdktrace.ReadOnlySpan) bool { return s.Name() == "tools/call list_tables" })
+	if i < 0 {
+		t.Fatalf("no tool span in %v", spanNames(recorder.Ended()))
+	}
+	if got := recorder.Ended()[i].SpanContext().TraceID().String(); got != parentTrace {
+		t.Errorf("want trace %s from the traceparent header, got %s", parentTrace, got)
+	}
+}
+
+func TestHealthzAnswersFromACache(t *testing.T) {
+	var pings atomic.Int32
+	h, err := server.NewHTTPHandler(server.New(readOnlyPool(t), server.Options{Version: "test"}), server.HTTPOptions{
+		Health: func(context.Context) error { pings.Add(1); return nil },
+	})
+	if err != nil {
+		t.Fatalf("handler: %v", err)
+	}
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+	for range 5 {
+		resp, err := http.Get(ts.URL + "/healthz")
+		if err != nil {
+			t.Fatalf("get: %v", err)
+		}
+		resp.Body.Close()
+	}
+	if pings.Load() != 1 {
+		t.Errorf("want one database ping for five probes, got %d", pings.Load())
+	}
+}
+
+func TestUnauthenticatedModeLimitsRequestsPerIP(t *testing.T) {
+	h, err := server.NewHTTPHandler(server.New(readOnlyPool(t), server.Options{Version: "test"}), server.HTTPOptions{AnonymousRateLimitPerMinute: 6})
+	if err != nil {
+		t.Fatalf("handler: %v", err)
+	}
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+	post := func() int {
+		resp, err := http.Post(ts.URL+"/mcp", "application/json", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+		if err != nil {
+			t.Fatalf("post: %v", err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := post(); code == http.StatusTooManyRequests {
+		t.Fatal("the first request must pass")
+	}
+	if code := post(); code != http.StatusTooManyRequests {
+		t.Errorf("want 429 for the second request within the burst of 1, got %d", code)
+	}
 }

@@ -106,3 +106,20 @@ func queryIDContaining(t *testing.T, out tools.SlowQueriesOutput, fragment strin
 	}
 	return out.Statements[i].QueryID
 }
+
+func TestExplainStatementRefusesTextWithASemicolon(t *testing.T) {
+	ctx := context.Background()
+	admin := adminPool(t)
+	mustExec(t, admin, `
+		CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+		CREATE TABLE ledger (id bigserial PRIMARY KEY, amount numeric NOT NULL);`)
+	if _, err := admin.Exec(ctx, "SELECT /* step 1; step 2 */ count(*) FROM ledger WHERE amount > $1", 10); err != nil {
+		t.Fatalf("workload: %v", err)
+	}
+	session := readOnlySession(t)
+	id := queryIDContaining(t, callTool[tools.SlowQueriesOutput](t, session, "slow_queries", map[string]any{"limit": 100}), "FROM ledger WHERE amount > $1")
+	msg := callToolExpectError(t, session, "explain_statement", map[string]any{"queryid": id})
+	if !strings.Contains(msg, "semicolon") {
+		t.Errorf("want a refusal that names the semicolon, got %q", msg)
+	}
+}

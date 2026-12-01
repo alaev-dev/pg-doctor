@@ -11,22 +11,16 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// maxQueryTextLen caps the statement text returned to the agent, so one huge
-// generated query cannot eat its context window.
 const maxQueryTextLen = 2000
 
-// SlowQueriesInput is what the agent can pass to slow_queries.
 type SlowQueriesInput struct {
 	OrderBy  string `json:"order_by,omitempty" jsonschema:"sort key: total_time (default), mean_time, calls or shared_blks_read"`
 	MinCalls int64  `json:"min_calls,omitempty" jsonschema:"only report statements executed at least this many times (default 1)"`
 	Limit    int    `json:"limit,omitempty" jsonschema:"maximum number of statements to return (default 20, max 100)"`
 }
 
-// SlowQuery is one normalized statement from pg_stat_statements.
 type SlowQuery struct {
-	// QueryID is a string because the 64-bit hash does not fit a JSON number
-	// in JavaScript clients.
-	QueryID         string  `json:"queryid"`
+	QueryID         string  `json:"queryid" jsonschema:"statement id, a string because the 64-bit value does not fit a JSON number; pass it to explain_statement"`
 	Query           string  `json:"query"`
 	Calls           int64   `json:"calls"`
 	TotalTimeMs     float64 `json:"total_time_ms"`
@@ -34,24 +28,18 @@ type SlowQuery struct {
 	Rows            int64   `json:"rows"`
 	SharedBlksHit   int64   `json:"shared_blks_hit"`
 	SharedBlksRead  int64   `json:"shared_blks_read"`
-	ShareOfTotalPct float64 `json:"share_of_total_time_pct"`
+	ShareOfTotalPct float64 `json:"share_of_total_time_pct" jsonschema:"this statement's share of all execution time recorded for this database"`
 }
 
-// SlowQueriesOutput is the structured result of slow_queries.
 type SlowQueriesOutput struct {
-	// Available is false when pg_stat_statements is not installed or not
-	// preloaded. Hint then says what a human has to do.
-	Available  bool        `json:"available"`
+	Available  bool        `json:"available" jsonschema:"false when pg_stat_statements is not installed or not preloaded; hint then says what a human has to do"`
 	Hint       string      `json:"hint,omitempty"`
 	Statements []SlowQuery `json:"statements"`
-	// HiddenStatements counts statements of other roles whose text this role
-	// may not read (it needs pg_read_all_stats, part of pg_monitor).
-	HiddenStatements int64  `json:"hidden_statements"`
-	StatsSince       string `json:"stats_since,omitempty"`
+
+	HiddenStatements int64  `json:"hidden_statements" jsonschema:"statements of other roles whose text this role may not read (it needs pg_read_all_stats, part of pg_monitor)"`
+	StatsSince       string `json:"stats_since,omitempty" jsonschema:"when pg_stat_statements was last reset; counters are cumulative since then"`
 }
 
-// orderByColumns maps the public sort keys to SQL. Only these fixed strings
-// are ever placed into the query text.
 var orderByColumns = map[string]string{
 	"total_time":       "total_exec_time",
 	"mean_time":        "mean_exec_time",
@@ -59,10 +47,6 @@ var orderByColumns = map[string]string{
 	"shared_blks_read": "shared_blks_read",
 }
 
-// dmlStatement matches statement text that starts, after optional comments,
-// with a plain query or DML keyword. Utility statements (DDL, ALTER ROLE ...
-// PASSWORD) are excluded: pg_stat_statements does not replace their literals,
-// so their text can carry secrets.
 const dmlStatement = `^(\s|/\*([^*]|\*+[^*/])*\*+/|--[^\n]*\n)*(select|with|insert|update|delete|merge|values|table)\M`
 
 const slowQueriesSQL = `
@@ -99,7 +83,6 @@ const (
 		"shared_preload_libraries and restart PostgreSQL."
 )
 
-// SlowQueries runs the queries behind the slow_queries tool.
 func SlowQueries(ctx context.Context, q Querier, in SlowQueriesInput) (SlowQueriesOutput, error) {
 	orderKey := in.OrderBy
 	if orderKey == "" {
@@ -164,11 +147,9 @@ func SlowQueries(ctx context.Context, q Querier, in SlowQueriesInput) (SlowQueri
 	return out, nil
 }
 
-// isNotLoaded reports the error PostgreSQL raises when the extension exists
-// but its library is missing from shared_preload_libraries.
 func isNotLoaded(err error) bool {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "55000" // object_not_in_prerequisite_state
+	return errors.As(err, &pgErr) && pgErr.Code == "55000"
 }
 
 func slowQueriesHandler(q Querier) mcp.ToolHandlerFor[SlowQueriesInput, SlowQueriesOutput] {

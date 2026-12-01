@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,8 +19,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 )
 
-// fakeAuthServer answers RFC 7662 introspection requests from a fixed table
-// and counts how often it was asked.
 func fakeAuthServer(t *testing.T, answers map[string]map[string]any) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
 	var calls atomic.Int32
@@ -195,4 +194,74 @@ func writeTokensFile(t *testing.T, entries []oauth.StaticToken) string {
 		t.Fatalf("write: %v", err)
 	}
 	return path
+}
+
+func TestIntrospectionDoesNotFollowRedirects(t *testing.T) {
+	var leaked atomic.Int32
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { leaked.Add(1) }))
+	t.Cleanup(elsewhere.Close)
+	redirecting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(redirecting.Close)
+
+	verify := oauth.Introspection(oauth.IntrospectionConfig{URL: redirecting.URL, ClientID: "pg-doctor", ClientSecret: "s3cret"})
+	if _, err := verify(context.Background(), "token", nil); err == nil {
+		t.Fatal("want an error for a redirecting introspection endpoint")
+	}
+	if leaked.Load() != 0 {
+		t.Error("the token was sent to the redirect target")
+	}
+}
+
+func TestIntrospectionCoalescesConcurrentChecksOfOneToken(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		time.Sleep(100 * time.Millisecond)
+		_ = json.NewEncoder(w).Encode(map[string]any{"active": true, "scope": "pgdoctor:read", "sub": "bot", "exp": time.Now().Add(time.Hour).Unix()})
+	}))
+	t.Cleanup(srv.Close)
+	verify := oauth.Introspection(oauth.IntrospectionConfig{URL: srv.URL})
+
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Go(func() {
+			if _, err := verify(context.Background(), "same-token", nil); err != nil {
+				t.Errorf("verify: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	if calls.Load() != 1 {
+		t.Errorf("want one introspection request for ten concurrent checks, got %d", calls.Load())
+	}
+}
+
+func TestIntrospectionCapsRequestsInFlight(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		<-release
+		_ = json.NewEncoder(w).Encode(map[string]any{"active": false})
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+	verify := oauth.Introspection(oauth.IntrospectionConfig{URL: srv.URL, MaxInFlight: 1})
+
+	started := make(chan struct{})
+	go func() {
+		close(started)
+		_, _ = verify(context.Background(), "slow-token", nil)
+	}()
+	<-started
+	time.Sleep(50 * time.Millisecond)
+
+	begin := time.Now()
+	_, err := verify(context.Background(), "another-token", nil)
+	if err == nil || errors.Is(err, auth.ErrInvalidToken) {
+		t.Fatalf("want an unavailable error while the only slot is busy, got %v", err)
+	}
+	if time.Since(begin) > time.Second {
+		t.Error("a request over the cap must fail fast, not queue")
+	}
 }

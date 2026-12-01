@@ -26,7 +26,7 @@ func TestConnectRejectsWrites(t *testing.T) {
 	defer pool.Close()
 
 	_, err = pool.Exec(ctx, "CREATE TABLE must_not_exist (id int)")
-	assertPgCode(t, err, "25006") // read_only_sql_transaction
+	assertPgCode(t, err, "25006")
 }
 
 func TestTracedConnectionStaysReadOnly(t *testing.T) {
@@ -38,7 +38,7 @@ func TestTracedConnectionStaysReadOnly(t *testing.T) {
 	defer pool.Close()
 
 	_, err = pool.Exec(ctx, "CREATE TABLE must_not_exist_either (id int)")
-	assertPgCode(t, err, "25006") // read_only_sql_transaction
+	assertPgCode(t, err, "25006")
 }
 
 type noopTracer struct{}
@@ -57,7 +57,7 @@ func TestConnectCancelsSlowStatements(t *testing.T) {
 	defer pool.Close()
 
 	_, err = pool.Exec(ctx, "SELECT pg_sleep(2)")
-	assertPgCode(t, err, "57014") // query_canceled
+	assertPgCode(t, err, "57014")
 }
 
 func TestConnectFailsWhenDatabaseIsUnreachable(t *testing.T) {

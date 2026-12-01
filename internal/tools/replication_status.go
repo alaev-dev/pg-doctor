@@ -7,50 +7,41 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// ReplicationStatusInput has no parameters; the struct keeps the schema explicit.
 type ReplicationStatusInput struct{}
 
-// ReplicaLag is one standby connected to this primary.
 type ReplicaLag struct {
 	ApplicationName string `json:"application_name"`
 	ClientAddr      string `json:"client_addr,omitempty"`
 	State           string `json:"state"`
 	SyncState       string `json:"sync_state"`
-	// SentLagBytes is WAL not yet sent: network or sender trouble.
-	SentLagBytes int64 `json:"sent_lag_bytes"`
-	// ReplayLagBytes is WAL the standby has not applied yet. If it is large
-	// while SentLagBytes is small, the standby receives but does not replay.
-	ReplayLagBytes   int64   `json:"replay_lag_bytes"`
+
+	SentLagBytes int64 `json:"sent_lag_bytes" jsonschema:"WAL not yet sent to this replica: network or sender trouble"`
+
+	ReplayLagBytes   int64   `json:"replay_lag_bytes" jsonschema:"WAL the replica has not applied yet; large while sent_lag_bytes is small means it receives but does not replay"`
 	WriteLagSeconds  float64 `json:"write_lag_seconds"`
 	FlushLagSeconds  float64 `json:"flush_lag_seconds"`
 	ReplayLagSeconds float64 `json:"replay_lag_seconds"`
 }
 
-// ReplicationSlot is a slot that makes the server keep WAL for a consumer.
 type ReplicationSlot struct {
 	Name             string `json:"name"`
 	Type             string `json:"type"`
 	Database         string `json:"database,omitempty"`
 	Active           bool   `json:"active"`
-	RetainedWALBytes int64  `json:"retained_wal_bytes"`
+	RetainedWALBytes int64  `json:"retained_wal_bytes" jsonschema:"WAL the server keeps for this slot; an inactive slot keeps it forever"`
 	WALStatus        string `json:"wal_status,omitempty"`
 }
 
-// StandbyState describes this server when it is itself a replica.
 type StandbyState struct {
-	// ReceivedNotReplayedBytes is WAL received from the primary but not yet applied.
-	ReceivedNotReplayedBytes int64 `json:"received_not_replayed_bytes"`
-	// ReplayPauseState is "not paused", "pause requested" or "paused", or
-	// "unknown" if this role may not read it.
-	ReplayPauseState string `json:"replay_pause_state"`
-	// SecondsSinceLastReplayedCommit grows while the primary is idle even
-	// when the replica is fully caught up; check ReceivedNotReplayedBytes too.
-	SecondsSinceLastReplayedCommit float64 `json:"seconds_since_last_replayed_commit"`
+	ReceivedNotReplayedBytes int64 `json:"received_not_replayed_bytes" jsonschema:"WAL received from the primary but not applied yet"`
+
+	ReplayPauseState string `json:"replay_pause_state" jsonschema:"not paused, pause requested or paused; unknown if this role may not read it"`
+
+	SecondsSinceLastReplayedCommit float64 `json:"seconds_since_last_replayed_commit" jsonschema:"also grows while the primary is idle; check received_not_replayed_bytes before calling it lag"`
 }
 
-// ReplicationStatusOutput is the structured result of replication_status.
 type ReplicationStatusOutput struct {
-	Role     string            `json:"role"`
+	Role     string            `json:"role" jsonschema:"primary or replica"`
 	Replicas []ReplicaLag      `json:"replicas"`
 	Slots    []ReplicationSlot `json:"slots"`
 	Standby  *StandbyState     `json:"standby,omitempty"`
@@ -79,7 +70,6 @@ const standbySQL = `
 SELECT coalesce(pg_wal_lsn_diff(pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn()), 0)::bigint,
        coalesce(extract(epoch FROM now() - pg_last_xact_replay_timestamp()), -1)::float8`
 
-// ReplicationStatus runs the queries behind the replication_status tool.
 func ReplicationStatus(ctx context.Context, q Querier, _ ReplicationStatusInput) (ReplicationStatusOutput, error) {
 	out := ReplicationStatusOutput{Replicas: []ReplicaLag{}, Slots: []ReplicationSlot{}}
 
@@ -93,8 +83,7 @@ func ReplicationStatus(ctx context.Context, q Querier, _ ReplicationStatusInput)
 		if err := q.QueryRow(ctx, standbySQL).Scan(&st.ReceivedNotReplayedBytes, &st.SecondsSinceLastReplayedCommit); err != nil {
 			return out, fmt.Errorf("query standby state: %w", err)
 		}
-		// Reading the pause state may need privileges this role lacks; the
-		// rest of the answer is still useful without it.
+
 		var pause string
 		if err := q.QueryRow(ctx, "SELECT pg_get_wal_replay_pause_state()").Scan(&pause); err == nil {
 			st.ReplayPauseState = pause

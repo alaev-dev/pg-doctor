@@ -10,9 +10,6 @@ import (
 func TestTableBloat(t *testing.T) {
 	admin := adminPool(t)
 
-	// bloated: three of every four rows deleted, then vacuumed. Every page
-	// keeps some live rows, so VACUUM cannot truncate the file: the table
-	// stays four times larger than its data.
 	mustExec(t, admin, `
 		CREATE TABLE bloated (id int PRIMARY KEY, payload text NOT NULL) WITH (autovacuum_enabled = off);
 		INSERT INTO bloated SELECT g, repeat('x', 100) FROM generate_series(1, 40000) g;
@@ -21,8 +18,7 @@ func TestTableBloat(t *testing.T) {
 		INSERT INTO compact SELECT g, repeat('x', 100) FROM generate_series(1, 20000) g;
 		CREATE TABLE partly_analyzed (id int);
 		INSERT INTO partly_analyzed SELECT generate_series(1, 1000);`)
-	// VACUUM and ANALYZE cannot run inside the implicit transaction of a
-	// multi-statement string.
+
 	mustExec(t, admin, "VACUUM ANALYZE bloated")
 	mustExec(t, admin, "ANALYZE compact")
 	mustExec(t, admin, "ANALYZE partly_analyzed")

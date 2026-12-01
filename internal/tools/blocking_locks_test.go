@@ -27,19 +27,14 @@ func TestBlockingLocks(t *testing.T) {
 		}
 	})
 
-	// holder updates a row and keeps its transaction open, the way an
-	// application that forgot to commit does.
 	holder, holderPID := acquireConn(t, admin)
 	mustExecConn(t, holder, "BEGIN")
 	mustExecConn(t, holder, "UPDATE accounts SET balance = balance - 10 WHERE id = 1")
 
-	// bystander is idle in a transaction too, but blocks nobody.
 	bystander, bystanderPID := acquireConn(t, admin)
 	mustExecConn(t, bystander, "BEGIN")
 	mustExecConn(t, bystander, "SELECT balance FROM accounts WHERE id = 2")
 
-	// waiter tries to update the same row and blocks. Its statement carries
-	// a literal that must never reach the agent.
 	waiter, waiterPID := acquireConn(t, admin)
 	waiterCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

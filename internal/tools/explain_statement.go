@@ -16,14 +16,10 @@ import (
 
 const maxPlanNodes = 200
 
-// ExplainStatementInput is what the agent can pass to explain_statement.
-// There is deliberately no field for SQL: the statement is looked up by id in
-// pg_stat_statements, which the database itself filled.
 type ExplainStatementInput struct {
 	QueryID string `json:"queryid" jsonschema:"queryid of a statement reported by slow_queries"`
 }
 
-// PlanNode is one node of the plan tree, flattened in depth-first order.
 type PlanNode struct {
 	Depth         int     `json:"depth"`
 	NodeType      string  `json:"node_type"`
@@ -34,20 +30,16 @@ type PlanNode struct {
 	Condition     string  `json:"condition,omitempty"`
 }
 
-// ExplainStatementOutput is the structured result of explain_statement.
 type ExplainStatementOutput struct {
 	QueryID       string     `json:"queryid"`
 	Query         string     `json:"query"`
 	TotalCost     float64    `json:"total_cost"`
 	EstimatedRows float64    `json:"estimated_rows"`
-	SeqScans      []string   `json:"seq_scans"`
-	Nodes         []PlanNode `json:"nodes"`
+	SeqScans      []string   `json:"seq_scans" jsonschema:"tables the plan reads in full"`
+	Nodes         []PlanNode `json:"nodes" jsonschema:"plan tree flattened depth first; depth gives the nesting"`
 	Truncated     bool       `json:"truncated"`
 }
 
-// RawConnPool is what explain_statement needs beyond Querier: a pooled
-// connection on which it can send statement text unchanged. *pgxpool.Pool
-// implements it, so the read-only session settings apply.
 type RawConnPool interface {
 	Acquire(ctx context.Context) (*pgxpool.Conn, error)
 }
@@ -62,8 +54,6 @@ LIMIT 1`
 
 var queryIDPattern = regexp.MustCompile(`^-?[0-9]{1,20}$`)
 
-// ExplainStatement plans a statement from pg_stat_statements without
-// running it.
 func ExplainStatement(ctx context.Context, q Querier, in ExplainStatementInput) (ExplainStatementOutput, error) {
 	if !queryIDPattern.MatchString(in.QueryID) {
 		return ExplainStatementOutput{}, fmt.Errorf("queryid must be the numeric id from slow_queries, got %q", in.QueryID)
@@ -102,9 +92,7 @@ func ExplainStatement(ctx context.Context, q Querier, in ExplainStatementInput) 
 		return ExplainStatementOutput{}, fmt.Errorf("look up statement text: %w", err)
 	}
 	text = strings.TrimRight(strings.TrimSpace(text), "; \t\n")
-	// pg_stat_statements stores one statement per entry with literals
-	// replaced by $n, so a semicolon can only come from an unusual comment or
-	// identifier. Refuse it rather than send two statements.
+
 	if strings.Contains(text, ";") {
 		return ExplainStatementOutput{}, errors.New("statement text contains a semicolon; refusing to plan it")
 	}
@@ -125,9 +113,6 @@ func ExplainStatement(ctx context.Context, q Querier, in ExplainStatementInput) 
 	return out, nil
 }
 
-// explainGeneric sends EXPLAIN over the simple query protocol so the $n
-// placeholders reach the server untouched; GENERIC_PLAN plans them without
-// values. Nothing is executed: there is no ANALYZE.
 func explainGeneric(ctx context.Context, pool RawConnPool, text string) (*planJSON, error) {
 	conn, err := pool.Acquire(ctx)
 	if err != nil {

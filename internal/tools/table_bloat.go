@@ -8,20 +8,18 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const defaultMinBloatBytes = 1 << 20 // 1 MiB: below this, bloat is noise
+const defaultMinBloatBytes = 1 << 20
 
-// TableBloatInput is what the agent can pass to table_bloat.
 type TableBloatInput struct {
 	MinBloatBytes *int64 `json:"min_bloat_bytes,omitempty" jsonschema:"only report tables with at least this much estimated bloat, in bytes (default 1048576)"`
 	Limit         int    `json:"limit,omitempty" jsonschema:"maximum number of tables to return (default 20, max 100)"`
 }
 
-// BloatedTable is the bloat estimate for one table.
 type BloatedTable struct {
 	Schema              string  `json:"schema"`
 	Table               string  `json:"table"`
 	SizeBytes           int64   `json:"size_bytes"`
-	EstimatedBloatBytes int64   `json:"estimated_bloat_bytes"`
+	EstimatedBloatBytes int64   `json:"estimated_bloat_bytes" jsonschema:"space beyond what the live rows need, estimated from pg_stats"`
 	BloatPct            float64 `json:"bloat_pct"`
 	EstimatedLiveRows   int64   `json:"estimated_live_rows"`
 	DeadRows            int64   `json:"dead_rows"`
@@ -29,21 +27,13 @@ type BloatedTable struct {
 	LastAnalyze         string  `json:"last_analyze,omitempty"`
 }
 
-// TableBloatOutput is the structured result of table_bloat.
 type TableBloatOutput struct {
 	Tables    []BloatedTable `json:"tables"`
 	Truncated bool           `json:"truncated"`
-	// TablesWithoutStats counts analyzed tables that were skipped because
-	// pg_stats does not show every column to this role.
-	TablesWithoutStats int `json:"tables_without_stats"`
+
+	TablesWithoutStats int `json:"tables_without_stats" jsonschema:"analyzed tables skipped because pg_stats does not show every column to this role or a column was added after the last ANALYZE"`
 }
 
-// tableBloatSQL estimates the size each table would have if it were packed
-// tightly, from row counts and average column widths in pg_stats, and
-// compares it with the real size. The arithmetic follows the heap page
-// layout: 24-byte page header, 23-byte tuple header plus null bitmap aligned
-// to 8 bytes, data aligned to 8 bytes, 4-byte line pointer per tuple.
-// It reads only catalogs and statistics, never the tables.
 const tableBloatSQL = `
 WITH tbl AS (
   SELECT c.oid, n.nspname AS schema_name, c.relname AS table_name, c.reltuples,
@@ -93,7 +83,6 @@ LEFT JOIN pg_stat_user_tables s ON s.relid = b.oid
 WHERE NOT b.has_stats OR b.bloat_bytes >= $1
 ORDER BY b.bloat_bytes DESC, b.schema_name, b.table_name`
 
-// TableBloat runs the query behind the table_bloat tool.
 func TableBloat(ctx context.Context, q Querier, in TableBloatInput) (TableBloatOutput, error) {
 	minBloat := int64(defaultMinBloatBytes)
 	if in.MinBloatBytes != nil {

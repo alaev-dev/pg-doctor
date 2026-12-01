@@ -8,13 +8,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// UnusedIndexesInput is what the agent can pass to unused_indexes.
 type UnusedIndexesInput struct {
 	MinSizeBytes int64 `json:"min_size_bytes,omitempty" jsonschema:"only report indexes at least this large, in bytes (default 0)"`
 	Limit        int   `json:"limit,omitempty" jsonschema:"maximum number of indexes to return (default 20, max 100)"`
 }
 
-// UnusedIndex describes one index with zero scans.
 type UnusedIndex struct {
 	Schema     string `json:"schema"`
 	Table      string `json:"table"`
@@ -23,11 +21,10 @@ type UnusedIndex struct {
 	Definition string `json:"definition"`
 }
 
-// UnusedIndexesOutput is the structured result of unused_indexes.
 type UnusedIndexesOutput struct {
 	Indexes []UnusedIndex `json:"indexes"`
-	// StatsSince is when statistics for this database were last reset. Empty if never.
-	StatsSince string `json:"stats_since,omitempty"`
+
+	StatsSince string `json:"stats_since,omitempty" jsonschema:"when statistics of this database were last reset (RFC 3339); empty if never. Scan counts cover only the time since then"`
 }
 
 const unusedIndexesSQL = `
@@ -43,7 +40,6 @@ LIMIT $2`
 
 const statsSinceSQL = `SELECT stats_reset FROM pg_stat_database WHERE datname = current_database()`
 
-// UnusedIndexes runs the query behind the unused_indexes tool.
 func UnusedIndexes(ctx context.Context, q Querier, in UnusedIndexesInput) (UnusedIndexesOutput, error) {
 	if in.MinSizeBytes < 0 {
 		return UnusedIndexesOutput{}, fmt.Errorf("min_size_bytes must not be negative, got %d", in.MinSizeBytes)

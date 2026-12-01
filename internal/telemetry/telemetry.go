@@ -1,10 +1,3 @@
-// Package telemetry wires OpenTelemetry tracing for pg-doctor: one span per
-// MCP request and one child span per SQL statement a tool runs.
-//
-// Tracing is off unless the standard OTEL_EXPORTER_OTLP_ENDPOINT (or
-// OTEL_EXPORTER_OTLP_TRACES_ENDPOINT) variable is set; the exporter reads the
-// rest of its configuration (headers, protocol details) from the standard
-// OTEL_* variables as well.
 package telemetry
 
 import (
@@ -25,18 +18,12 @@ import (
 
 const instrumentation = "github.com/alaev-dev/pg-doctor"
 
-// Tracer returns the tracer pg-doctor uses. It follows whatever provider is
-// installed globally, so tests can swap in a recorder.
 func Tracer() trace.Tracer { return otel.Tracer(instrumentation) }
 
-// Enabled reports whether the environment asks for traces to be exported.
 func Enabled() bool {
 	return os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != "" || os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") != ""
 }
 
-// Setup installs an OTLP/HTTP tracer provider when Enabled, and the W3C trace
-// context propagator in any case. The returned function flushes and stops
-// the exporter; call it on shutdown.
 func Setup(ctx context.Context, version string) (shutdown func(context.Context) error, err error) {
 	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}))
 	if !Enabled() {
@@ -59,14 +46,10 @@ func Setup(ctx context.Context, version string) (shutdown func(context.Context) 
 	return provider.Shutdown, nil
 }
 
-// QueryTracer is a pgx.QueryTracer that records each SQL statement as a span.
-// pg-doctor only runs its own fixed SQL, so the statement text is safe to
-// attach: it never contains values from the caller or from user tables.
 type QueryTracer struct{}
 
 var _ pgx.QueryTracer = QueryTracer{}
 
-// TraceQueryStart starts a client span for one statement.
 func (QueryTracer) TraceQueryStart(ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
 	cfg := conn.Config()
 	ctx, _ = Tracer().Start(ctx, "postgresql",
@@ -81,7 +64,6 @@ func (QueryTracer) TraceQueryStart(ctx context.Context, conn *pgx.Conn, data pgx
 	return ctx
 }
 
-// TraceQueryEnd ends the span and records a failed statement as an error.
 func (QueryTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
 	span := trace.SpanFromContext(ctx)
 	if data.Err != nil {

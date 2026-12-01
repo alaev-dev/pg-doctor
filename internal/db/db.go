@@ -1,4 +1,3 @@
-// Package db opens PostgreSQL connections that are safe to hand to an AI agent.
 package db
 
 import (
@@ -11,22 +10,16 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Option adds an observability hook to the pool. Options cannot reach the
-// pool configuration, so none of them can touch the safety settings.
 type Option func(*options)
 
 type options struct {
 	tracer pgx.QueryTracer
 }
 
-// WithTracer records every statement with t.
 func WithTracer(t pgx.QueryTracer) Option {
 	return func(o *options) { o.tracer = t }
 }
 
-// Connect opens a pool in which every session is read-only and every statement
-// is cancelled after stmtTimeout. Safety is set on the connection itself, so a
-// tool cannot write or run forever even if its SQL is wrong.
 func Connect(ctx context.Context, dsn string, stmtTimeout time.Duration, opts ...Option) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {

@@ -18,37 +18,25 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-// IntrospectionConfig points pg-doctor at an authorization server's RFC 7662
-// introspection endpoint.
 type IntrospectionConfig struct {
 	URL          string
 	ClientID     string
 	ClientSecret string
-	// Audience must appear in the token's aud claim, so a token the same
-	// authorization server issued for another service is rejected.
+
 	Audience string
-	// CacheTTL bounds how long an answer about a valid token is reused.
-	// Agents make hundreds of calls a minute; asking the authorization server
-	// every time would make it the bottleneck. Default 30s. A revoked token
-	// stays usable for at most this long.
+
 	CacheTTL time.Duration
-	// NegativeTTL is how long a rejected token stays rejected without asking
-	// again, so a flood of garbage tokens does not reach the authorization
-	// server. Default 10s.
+
 	NegativeTTL time.Duration
-	// MaxInFlight caps concurrent introspection requests. Default 16.
+
 	MaxInFlight int
 	HTTPClient  *http.Client
-	// Logger receives details of failures that are not the client's fault.
-	// Clients only see a generic message. Nil discards them.
+
 	Logger *slog.Logger
 }
 
-// errUnavailable is what a client sees when the authorization server cannot
-// answer. Details go to the log, never to the unauthenticated caller.
 var errUnavailable = errors.New("token verification is temporarily unavailable")
 
-// introspectionResponse is the subset of RFC 7662 section 2.2 pg-doctor reads.
 type introspectionResponse struct {
 	Active   bool     `json:"active"`
 	Scope    string   `json:"scope"`
@@ -58,7 +46,6 @@ type introspectionResponse struct {
 	Aud      audience `json:"aud"`
 }
 
-// audience accepts aud as a string or an array of strings.
 type audience []string
 
 func (a *audience) UnmarshalJSON(b []byte) error {
@@ -76,13 +63,11 @@ func (a *audience) UnmarshalJSON(b []byte) error {
 }
 
 type cacheEntry struct {
-	info  *auth.TokenInfo // nil for a rejected token
+	info  *auth.TokenInfo
 	err   error
 	until time.Time
 }
 
-// Introspection returns a verifier that asks the authorization server about
-// each token and caches the answer.
 func Introspection(cfg IntrospectionConfig) auth.TokenVerifier {
 	if cfg.CacheTTL <= 0 {
 		cfg.CacheTTL = 30 * time.Second
@@ -96,7 +81,7 @@ func Introspection(cfg IntrospectionConfig) auth.TokenVerifier {
 	if cfg.HTTPClient == nil {
 		cfg.HTTPClient = &http.Client{
 			Timeout: 5 * time.Second,
-			// The token is in the request body; never resend it elsewhere.
+
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		}
 	}
@@ -111,11 +96,11 @@ func Introspection(cfg IntrospectionConfig) auth.TokenVerifier {
 type introspector struct {
 	cfg    IntrospectionConfig
 	logger *slog.Logger
-	group  singleflight.Group // one request per token, however many callers wait
-	slots  chan struct{}      // caps concurrent requests to the authorization server
+	group  singleflight.Group
+	slots  chan struct{}
 
 	mu    sync.Mutex
-	cache map[string]cacheEntry // keyed by token hash, never the token
+	cache map[string]cacheEntry
 }
 
 func (v *introspector) verify(ctx context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
@@ -177,7 +162,7 @@ func (v *introspector) store(key string, e cacheEntry) cacheEntry {
 				delete(v.cache, k)
 			}
 		}
-		if len(v.cache) >= 10000 { // still full of live entries: drop them all
+		if len(v.cache) >= 10000 {
 			clear(v.cache)
 		}
 	}
@@ -218,8 +203,7 @@ func introspect(ctx context.Context, cfg IntrospectionConfig, token string) (*au
 	if subject == "" {
 		subject = ir.ClientID
 	}
-	// The subject binds MCP sessions and rate limits to a caller; without one
-	// every such token would share both.
+
 	if subject == "" {
 		return nil, fmt.Errorf("%w: token has neither sub nor client_id", auth.ErrInvalidToken)
 	}

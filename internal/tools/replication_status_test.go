@@ -63,8 +63,6 @@ func TestReplicationStatus(t *testing.T) {
 		}
 	})
 
-	// The replica keeps receiving WAL but stops applying it: reports read
-	// stale data while the network looks fine.
 	if _, err := replicaAdmin.Exec(ctx, "SELECT pg_wal_replay_pause()"); err != nil {
 		t.Fatalf("pause replay: %v", err)
 	}

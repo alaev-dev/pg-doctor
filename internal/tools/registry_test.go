@@ -10,10 +10,6 @@ import (
 	"github.com/alaev-dev/pg-doctor/internal/tools"
 )
 
-// TestEveryToolIsReadOnlyAndDescribed guards the contract from CLAUDE.md for
-// every tool, including ones added later: advertised as read-only, typed
-// output, a description long enough to carry the caveats, and an OAuth scope
-// so remote mode can decide who may call it.
 func TestEveryToolIsReadOnlyAndDescribed(t *testing.T) {
 	session := readOnlySession(t)
 	list, err := session.ListTools(context.Background(), nil)
@@ -48,9 +44,6 @@ func TestEveryToolIsReadOnlyAndDescribed(t *testing.T) {
 	}
 }
 
-// sqlLikeInput finds input properties whose name suggests free-form SQL. A
-// tool that refers to a statement does it by id (explain_statement's
-// "queryid"), never by text.
 func sqlLikeInput(schema any) (string, bool) {
 	raw, err := json.Marshal(schema)
 	if err != nil {

@@ -1,6 +1,3 @@
-// Package testpg starts throwaway PostgreSQL servers in Docker for tests and
-// evals: a primary configured like a production database, and on demand a
-// streaming replica of it.
 package testpg
 
 import (
@@ -18,15 +15,11 @@ import (
 
 const image = "postgres:17-alpine"
 
-// Cluster is a running primary.
 type Cluster struct {
 	ctr *postgres.PostgresContainer
 	DSN string
 }
 
-// Start runs a primary with the settings a production database would have
-// for diagnostics: pg_stat_statements for slow_queries, query ids to join
-// activity with statement statistics, and replication enabled.
 func Start(ctx context.Context) (*Cluster, error) {
 	ctr, err := postgres.Run(ctx, image,
 		postgres.WithDatabase("app"),
@@ -50,24 +43,19 @@ func Start(ctx context.Context) (*Cluster, error) {
 	return &Cluster{ctr: ctr, DSN: dsn}, nil
 }
 
-// Stop removes the container.
 func (c *Cluster) Stop() error { return testcontainers.TerminateContainer(c.ctr) }
 
-// Replica is a running streaming replica of a Cluster.
 type Replica struct {
 	ctr testcontainers.Container
 	DSN string
-	// Slot is the physical replication slot the replica streams from.
+
 	Slot string
 }
 
-// Stop removes the replica container. Its slot stays on the primary, inactive.
 func (r *Replica) Stop() error { return testcontainers.TerminateContainer(r.ctr) }
 
-// StartReplica clones the primary with pg_basebackup into a new container
-// and starts it as a hot standby streaming through a physical slot.
 func (c *Cluster) StartReplica(ctx context.Context, slot string) (*Replica, error) {
-	// Allow replication connections from other containers, then reload.
+
 	for _, cmd := range [][]string{
 		{"sh", "-c", `grep -q '^host replication' "$PGDATA/pg_hba.conf" || echo 'host replication all all trust' >> "$PGDATA/pg_hba.conf"`},
 		{"psql", "-U", "app", "-d", "app", "-c", "SELECT pg_reload_conf()"},
@@ -84,7 +72,7 @@ func (c *Cluster) StartReplica(ctx context.Context, slot string) (*Replica, erro
 	script := fmt.Sprintf(`set -e
 pg_basebackup -h %s -U app -D /tmp/replica -R -X stream -C -S %s --checkpoint=fast -v
 chmod 700 /tmp/replica
-exec postgres -D /tmp/replica -c hot_standby=on -c hot_standby_feedback=on`, primaryIP, slot)
+exec postgres -D /tmp/replica -c hot_standby=on -c hot_standby_feedback=on -c cluster_name=%s`, primaryIP, slot, slot)
 	ctr, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
 			Image:        image,
@@ -115,8 +103,6 @@ exec postgres -D /tmp/replica -c hot_standby=on -c hot_standby_feedback=on`, pri
 	return &Replica{ctr: ctr, DSN: dsn, Slot: slot}, nil
 }
 
-// containerLogs returns the tail of a failed container's output, so a broken
-// replica explains itself in the test failure.
 func containerLogs(ctx context.Context, ctr testcontainers.Container) string {
 	if ctr == nil {
 		return ""
@@ -148,11 +134,8 @@ func (c *Cluster) exec(ctx context.Context, cmd []string) error {
 
 var current *Cluster
 
-// Current is the cluster started by Main, for tests that need a replica.
 func Current() *Cluster { return current }
 
-// Main starts PostgreSQL, stores its connection string in *dsn, runs the
-// package's tests and removes the container. Use it from TestMain.
 func Main(m *testing.M, dsn *string) int {
 	c, err := Start(context.Background())
 	if err != nil {

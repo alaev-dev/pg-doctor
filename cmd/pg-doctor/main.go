@@ -1,17 +1,3 @@
-// Command pg-doctor is an MCP server that gives AI agents read-only
-// diagnostics for a PostgreSQL database.
-//
-// Usage:
-//
-//	pg-doctor                                   # MCP over stdio, for a local agent
-//	pg-doctor -transport http -addr :8080 \
-//	    -tokens-file tokens.json \
-//	    -resource-url https://pg-doctor.example.com/mcp   # remote mode
-//	pg-doctor token -name ci-bot -scopes pgdoctor:activity  # mint a static token
-//
-// DATABASE_URL selects the database. Every flag can also be set with an
-// environment variable named PGDOCTOR_ plus the flag name in upper case with
-// dashes as underscores, for example PGDOCTOR_TOKENS_FILE.
 package main
 
 import (
@@ -39,13 +25,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
 const statementTimeout = 5 * time.Second
 
 func main() {
-	// stdout carries the MCP protocol over stdio, so all logs go to stderr.
+
 	log.SetOutput(os.Stderr)
 	var err error
 	if len(os.Args) > 1 && os.Args[1] == "token" {
@@ -148,7 +133,7 @@ func runServer(args []string) error {
 			AuthorizationServers: authServers,
 			Health:               pool.Ping,
 			AuditLog:             auditLog,
-			// Without tokens there is no caller identity, so limit per IP.
+
 			AnonymousRateLimitPerMinute: cfg.rateLimit,
 		})
 		if err != nil {
@@ -162,9 +147,6 @@ func runServer(args []string) error {
 	}
 }
 
-// buildVerifier refuses to start an unauthenticated HTTP server unless that
-// was asked for explicitly: a database diagnostics endpoint open to the
-// network is a bad default.
 func buildVerifier(cfg config, logger *slog.Logger) (auth.TokenVerifier, error) {
 	if cfg.tokensFile != "" || cfg.introspectionURL != "" {
 		if err := requireHTTPS("-resource-url", cfg.resourceURL); err != nil {
@@ -184,8 +166,7 @@ func buildVerifier(cfg config, logger *slog.Logger) (auth.TokenVerifier, error) 
 		if err := requireHTTPS("-introspection-url", cfg.introspectionURL); err != nil {
 			return nil, err
 		}
-		// Without an audience check, any token the authorization server issued
-		// for another service would be accepted here.
+
 		if cfg.audience == "" {
 			return nil, errors.New("-audience is required with -introspection-url: set it to the audience your authorization server puts in tokens for pg-doctor")
 		}
@@ -203,8 +184,6 @@ func buildVerifier(cfg config, logger *slog.Logger) (auth.TokenVerifier, error) 
 	}
 }
 
-// requireHTTPS refuses cleartext URLs for tokens and client secrets, except
-// on the loopback interface for local testing.
 func requireHTTPS(flagName, raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
@@ -230,8 +209,6 @@ func authMode(cfg config) string {
 	}
 }
 
-// runToken mints a static token. The token goes to stdout once; only its
-// hash goes into the tokens file.
 func runToken(args []string) error {
 	fs := flag.NewFlagSet("pg-doctor token", flag.ContinueOnError)
 	name := fs.String("name", "", "who or what uses the token, shown in the audit log (required)")
