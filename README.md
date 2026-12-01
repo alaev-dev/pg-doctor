@@ -27,6 +27,8 @@ GRANT pg_monitor TO pg_doctor;   -- statistics views, other roles' sessions and 
 
 ## Tools
 
+Two MCP prompts come with them: `diagnose_slow_database` walks the agent through all four tools and ends in a ranked list of causes and fixes; `investigate_locks` finds the root blocker when requests hang.
+
 | Tool | What it answers |
 |---|---|
 | `slow_queries` | Which statements cost the most time? Reads `pg_stat_statements`, sorts by total or mean time, calls or disk reads, and reports each statement's share of the total. Explains how to enable the extension if it is missing. |
@@ -49,6 +51,51 @@ claude mcp add pg-doctor -e DATABASE_URL=postgres://pg_doctor:...@localhost:5432
 
 Then ask the agent something like *"Why is this database slow?"* or *"Are there indexes we could drop?"*
 
+## Remote mode: HTTP, OAuth, scopes, audit, traces
+
+Run pg-doctor once next to the database and let agents connect over Streamable HTTP:
+
+```bash
+pg-doctor token -name ci-bot -scopes pgdoctor:activity -ttl 720h   # prints the token once, and its hash entry
+echo '[{"name":"ci-bot","sha256":"…","scopes":["pgdoctor:activity"],"expires":"…"}]' > tokens.json
+
+DATABASE_URL=postgres://pg_doctor:...@db:5432/app \
+pg-doctor -transport http -addr :8080 -tokens-file tokens.json \
+          -resource-url https://pg-doctor.example.com/mcp
+
+claude mcp add --transport http pg-doctor https://pg-doctor.example.com/mcp \
+  --header "Authorization: Bearer pgd_…"
+```
+
+- **Tokens with limited rights.** Each token carries scopes, and a token sees and calls only the tools of its scopes. A tool it may not use is absent from `tools/list`, and calling it anyway is refused.
+
+  | Scope | Tools |
+  |---|---|
+  | `pgdoctor:read` | every tool |
+  | `pgdoctor:queries` | `slow_queries` |
+  | `pgdoctor:storage` | `table_bloat`, `unused_indexes` |
+  | `pgdoctor:activity` | `blocking_locks` |
+
+- **OAuth.** Instead of a tokens file, point pg-doctor at any OAuth 2.0 authorization server that supports token introspection (RFC 7662: Keycloak, Ory Hydra, Auth0, Okta…) with `-introspection-url`, `-introspection-client-id`, `-introspection-client-secret` (better: `PGDOCTOR_INTROSPECTION_CLIENT_SECRET`) and `-audience`. Answers are cached for 30 seconds, so an agent making hundreds of calls does not turn the authorization server into the bottleneck. pg-doctor publishes protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource`, and every 401 points clients there.
+- **Rate limit per token.** Agents retry in loops. `-rate-limit 120` (the default) allows 120 tool calls per minute per token, with a burst of a sixth of that. Over the limit, the agent gets a tool error that tells it to wait and reuse results it already has. Another token is not affected.
+- **Audit log.** One JSON line per tool call goes to stderr: who (token name or OAuth subject), which client, which tool with which arguments, how long it took, and how it ended (`ok`, `tool_error`, `denied`, `rate_limited`, `error`), with the trace id.
+
+  ```json
+  {"time":"…","level":"WARN","msg":"tool call","log":"audit","tool":"slow_queries","arguments":"{}","outcome":"denied","duration_ms":0,"subject":"ci-bot","session":"BJMS…","client":"claude-code","trace_id":"4bf9…"}
+  ```
+
+- **OpenTelemetry traces.** Set the standard `OTEL_EXPORTER_OTLP_ENDPOINT` and pg-doctor exports a span per MCP request (`tools/call slow_queries`, with `gen_ai.tool.name` and `mcp.session.id`) and a child span per SQL statement. A `traceparent` in the request's `_meta` or HTTP headers joins pg-doctor's spans to the agent's own trace.
+- **Safe defaults.**
+  - HTTP mode refuses to start without `-tokens-file` or `-introspection-url`. `-allow-unauthenticated` is for a deployment behind a trusted proxy, and then the rate limit applies per client IP.
+  - `-audience` is required with introspection, so a token the same identity provider issued for another service is rejected.
+  - The resource and introspection URLs must be `https`, except on loopback.
+  - Rejected tokens are written to the audit log.
+  - Repeated garbage tokens are answered from a short negative cache instead of reaching the identity provider, and concurrent introspections are capped.
+  - Cross-site browser requests are refused, and idle sessions close after 30 minutes.
+  - `/healthz` answers from a 5-second cache, so probes cannot exhaust the connection pool.
+
+Every flag also reads an environment variable: `-tokens-file` is `PGDOCTOR_TOKENS_FILE`, and so on.
+
 ## Development
 
 ```bash
@@ -59,7 +106,6 @@ Tests are end to end: each one sets up a real situation in PostgreSQL 17 (Testco
 
 ## Roadmap
 
-- Remote mode: Streamable HTTP with OAuth, per-token tool scopes and rate limits, an audit log and OpenTelemetry traces
 - Evals: planted problems (missing index, bloat, lock chain, replica lag, prompt injection in a table comment) that a real agent must find using only these tools, run nightly in CI with success rate, tool calls and cost
 - `explain_statement` (plan by `queryid`, never executes), `replication_status`, `describe_table`
 - Single binary releases, Docker image, Claude Code plugin

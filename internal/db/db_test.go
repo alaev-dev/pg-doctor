@@ -9,6 +9,7 @@ import (
 
 	"github.com/alaev-dev/pg-doctor/internal/db"
 	"github.com/alaev-dev/pg-doctor/internal/testpg"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -27,6 +28,25 @@ func TestConnectRejectsWrites(t *testing.T) {
 	_, err = pool.Exec(ctx, "CREATE TABLE must_not_exist (id int)")
 	assertPgCode(t, err, "25006") // read_only_sql_transaction
 }
+
+func TestTracedConnectionStaysReadOnly(t *testing.T) {
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, dsn, 5*time.Second, db.WithTracer(noopTracer{}))
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer pool.Close()
+
+	_, err = pool.Exec(ctx, "CREATE TABLE must_not_exist_either (id int)")
+	assertPgCode(t, err, "25006") // read_only_sql_transaction
+}
+
+type noopTracer struct{}
+
+func (noopTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	return ctx
+}
+func (noopTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
 func TestConnectCancelsSlowStatements(t *testing.T) {
 	ctx := context.Background()
