@@ -103,9 +103,10 @@ func ExplainStatement(ctx context.Context, q Querier, in ExplainStatementInput) 
 	if err != nil {
 		return ExplainStatementOutput{}, err
 	}
+	shown, _ := quarantineSQLComments(text)
 	out := ExplainStatementOutput{
 		QueryID:       in.QueryID,
-		Query:         truncateText(text, maxQueryTextLen),
+		Query:         truncateText(shown, maxQueryTextLen),
 		TotalCost:     plan.TotalCost,
 		EstimatedRows: plan.PlanRows,
 		SeqScans:      []string{},

@@ -45,6 +45,9 @@ func TestTableBloat(t *testing.T) {
 		if slices.Contains(tableNames(out), "compact") {
 			t.Errorf("compact must not be reported, got %v", tableNames(out))
 		}
+		if out.MinBloatBytes != 1<<20 {
+			t.Errorf("the output must state the default 1 MiB threshold it applied, got %d", out.MinBloatBytes)
+		}
 	})
 
 	t.Run("counts tables whose statistics are incomplete instead of guessing", func(t *testing.T) {

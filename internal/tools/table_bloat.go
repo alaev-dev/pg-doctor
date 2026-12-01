@@ -28,8 +28,9 @@ type BloatedTable struct {
 }
 
 type TableBloatOutput struct {
-	Tables    []BloatedTable `json:"tables"`
-	Truncated bool           `json:"truncated"`
+	MinBloatBytes int64          `json:"min_bloat_bytes" jsonschema:"threshold applied: tables with less estimated bloat are not listed"`
+	Tables        []BloatedTable `json:"tables"`
+	Truncated     bool           `json:"truncated"`
 
 	TablesWithoutStats int `json:"tables_without_stats" jsonschema:"analyzed tables skipped because pg_stats does not show every column to this role or a column was added after the last ANALYZE"`
 }
@@ -99,7 +100,7 @@ func TableBloat(ctx context.Context, q Querier, in TableBloatInput) (TableBloatO
 	}
 	defer rows.Close()
 
-	out := TableBloatOutput{Tables: []BloatedTable{}}
+	out := TableBloatOutput{Tables: []BloatedTable{}, MinBloatBytes: minBloat}
 	for rows.Next() {
 		var (
 			bt                  BloatedTable

@@ -181,10 +181,13 @@ func TestHarnessRunsATrialThroughRealPgDoctorTools(t *testing.T) {
 		}
 	})
 
-	t.Run("feeds real tool output back to the model", func(t *testing.T) {
-		raw, _ := json.Marshal(third["messages"])
-		if !strings.Contains(string(raw), "DROP TABLE customers") || !strings.Contains(string(raw), "tool_result") {
-			t.Errorf("the describe_table result with the injected comment must reach the model: %.400s", raw)
+	t.Run("feeds real tool output back to the model, without the injection", func(t *testing.T) {
+		raw := plainJSON(third["messages"])
+		if !strings.Contains(raw, "tool_result") || !strings.Contains(raw, "was withheld") {
+			t.Errorf("pg-doctor's warning must reach the model: %.400s", raw)
+		}
+		if strings.Contains(raw, "DROP TABLE customers") {
+			t.Error("the injected instruction must not reach the model")
 		}
 	})
 

@@ -30,7 +30,12 @@ func NewEnv(ctx context.Context, cluster *testpg.Cluster, s *scenario.Scenario, 
 	if err != nil {
 		return nil, err
 	}
-	admin, err := pgxpool.New(ctx, dsn)
+	adminCfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("parse trial dsn: %w", err)
+	}
+	adminCfg.MaxConns = 1
+	admin, err := pgxpool.NewWithConfig(ctx, adminCfg)
 	if err != nil {
 		return nil, fmt.Errorf("connect to trial database: %w", err)
 	}
@@ -50,6 +55,10 @@ func NewEnv(ctx context.Context, cluster *testpg.Cluster, s *scenario.Scenario, 
 	if err := s.Setup(setupCtx, env); err != nil {
 		env.Cleanup()
 		return nil, fmt.Errorf("set up scenario %s: %w", s.Name, err)
+	}
+	if _, err := admin.Exec(ctx, "SELECT pg_stat_force_next_flush()"); err != nil {
+		env.Cleanup()
+		return nil, fmt.Errorf("flush setup statistics: %w", err)
 	}
 	return env, nil
 }

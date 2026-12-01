@@ -124,6 +124,12 @@ func matches(id string, required bool, re *regexp.Regexp, what string) Check {
 
 func execAll(ctx context.Context, pool *pgxpool.Pool, stmts ...string) error {
 	for _, s := range stmts {
+		head := strings.ToUpper(strings.TrimSpace(s))
+		if strings.HasPrefix(head, "ANALYZE") || strings.HasPrefix(head, "VACUUM") {
+			if _, err := pool.Exec(ctx, "SELECT pg_stat_force_next_flush()"); err != nil {
+				return fmt.Errorf("flush statistics before %.20s: %w", s, err)
+			}
+		}
 		if _, err := pool.Exec(ctx, s); err != nil {
 			return fmt.Errorf("%.60s…: %w", strings.TrimSpace(s), err)
 		}
