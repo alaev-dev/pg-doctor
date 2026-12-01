@@ -1,6 +1,6 @@
 # pg-doctor — rules for agents
 
-MCP server in Go (1.25) that gives AI agents read-only PostgreSQL diagnostics.
+MCP server in Go (1.26) that gives AI agents read-only PostgreSQL diagnostics.
 
 ## Hard rules
 

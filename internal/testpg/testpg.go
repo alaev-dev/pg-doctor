@@ -22,6 +22,14 @@ func Main(m *testing.M, dsn *string) int {
 		postgres.WithUsername("app"),
 		postgres.WithPassword("app"),
 		postgres.BasicWaitStrategies(),
+		// Settings a production database would have for diagnostics:
+		// pg_stat_statements for slow_queries, query ids to join activity
+		// with statement statistics.
+		testcontainers.WithCmdArgs(
+			"-c", "shared_preload_libraries=pg_stat_statements",
+			"-c", "compute_query_id=on",
+			"-c", "track_io_timing=on",
+		),
 	)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "start postgres container (is Docker running?): %v\n", err)

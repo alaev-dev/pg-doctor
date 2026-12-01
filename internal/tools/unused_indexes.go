@@ -8,11 +8,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const (
-	defaultLimit = 20
-	maxLimit     = 100
-)
-
 // UnusedIndexesInput is what the agent can pass to unused_indexes.
 type UnusedIndexesInput struct {
 	MinSizeBytes int64 `json:"min_size_bytes,omitempty" jsonschema:"only report indexes at least this large, in bytes (default 0)"`
@@ -50,18 +45,11 @@ const statsSinceSQL = `SELECT stats_reset FROM pg_stat_database WHERE datname = 
 
 // UnusedIndexes runs the query behind the unused_indexes tool.
 func UnusedIndexes(ctx context.Context, q Querier, in UnusedIndexesInput) (UnusedIndexesOutput, error) {
-	limit := in.Limit
-	if limit <= 0 {
-		limit = defaultLimit
-	}
-	if limit > maxLimit {
-		limit = maxLimit
-	}
 	if in.MinSizeBytes < 0 {
 		return UnusedIndexesOutput{}, fmt.Errorf("min_size_bytes must not be negative, got %d", in.MinSizeBytes)
 	}
 
-	rows, err := q.Query(ctx, unusedIndexesSQL, in.MinSizeBytes, limit)
+	rows, err := q.Query(ctx, unusedIndexesSQL, in.MinSizeBytes, clampLimit(in.Limit))
 	if err != nil {
 		return UnusedIndexesOutput{}, fmt.Errorf("query unused indexes: %w", err)
 	}
@@ -83,9 +71,7 @@ func UnusedIndexes(ctx context.Context, q Querier, in UnusedIndexesInput) (Unuse
 	if err := q.QueryRow(ctx, statsSinceSQL).Scan(&since); err != nil {
 		return UnusedIndexesOutput{}, fmt.Errorf("query stats reset time: %w", err)
 	}
-	if since != nil {
-		out.StatsSince = since.UTC().Format(time.RFC3339)
-	}
+	out.StatsSince = formatTime(since)
 	return out, nil
 }
 
