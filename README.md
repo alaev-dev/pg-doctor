@@ -183,7 +183,7 @@ gofmt -l . && go vet ./... && go test -race ./...                 # needs Docker
 claude plugin validate plugin && claude plugin validate .
 ```
 
-Releases: pushing a `v*` tag builds binaries for Linux, macOS and Windows (GoReleaser) and a multi-arch image at `ghcr.io/alaev-dev/pg-doctor`. `server.json` describes the server for the MCP Registry.
+Releases: pushing a `v*` tag builds binaries for Linux, macOS and Windows (GoReleaser) and a multi-arch image at `ghcr.io/alaev-dev/pg-doctor`. Then the same workflow publishes `server.json` to the MCP Registry, logging in with the workflow's own GitHub OIDC token, so no registry secret is stored. A test keeps the versions in `server.json`, the plugin and the marketplace in step.
 
 ## License
 

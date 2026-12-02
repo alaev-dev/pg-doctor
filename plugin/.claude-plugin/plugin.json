@@ -1,6 +1,6 @@
 {
   "name": "pg-doctor",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Read-only PostgreSQL diagnostics for Claude Code: the pg-doctor MCP server, a diagnosis skill, a read-only subagent and /pg-health.",
   "author": {
     "name": "alaev-dev",

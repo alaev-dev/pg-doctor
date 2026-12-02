@@ -12,7 +12,7 @@
       "name": "pg-doctor",
       "source": "./plugin",
       "description": "The pg-doctor MCP server with a diagnosis skill, a read-only subagent and /pg-health.",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "category": "database"
     }
   ]
