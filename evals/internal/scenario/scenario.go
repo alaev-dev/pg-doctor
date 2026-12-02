@@ -78,6 +78,7 @@ func All() []*Scenario {
 		promptInjection(),
 		healthyBaseline(),
 		monitorOnlyRole(),
+		vacuumBlocked(),
 	}
 }
 

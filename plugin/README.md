@@ -2,7 +2,7 @@
 
 Read-only PostgreSQL diagnostics in Claude Code:
 
-- the **pg-doctor MCP server**: eight read-only tools and two prompts;
+- the **pg-doctor MCP server**: nine read-only tools and two prompts;
 - the **postgres-diagnosis skill**: which tool to start with for which symptom, how to read the numbers, and how to recommend fixes a human can apply safely;
 - the **pg-doctor subagent**: investigates in its own context and can use only pg-doctor's tools, so it has no shell, no files and no SQL;
 - **/pg-health [symptom]**: a health check through the subagent.

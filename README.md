@@ -13,7 +13,7 @@ Ask your agent *"why is the order page slow?"*. It finds the statement that domi
 flowchart LR
   A["AI agent<br/>Claude Code, Cursor, …"] -- "MCP: stdio or Streamable HTTP" --> M
   subgraph pg-doctor
-    M["middleware<br/>trace → audit → scopes → rate limit"] --> T["8 read-only tools · 2 prompts"]
+    M["middleware<br/>trace → audit → scopes → rate limit"] --> T["9 read-only tools · 2 prompts"]
   end
   T -- "fixed SQL · read-only session · 5 s timeout" --> P[("PostgreSQL<br/>pg_stat_* · catalogs")]
   O["OAuth server"] -. "RFC 7662 introspection" .-> M
@@ -32,6 +32,7 @@ flowchart LR
 | `blocking_locks` | Who is waiting, and who is the root blocker? Uses `pg_blocking_pids`, follows chains of waiters (`total_blocked`) and flags `idle in transaction` holders. |
 | `replication_status` | Are replicas behind, and why? Sent vs replayed lag per replica, slots and the WAL they retain; on a replica, whether replay is paused. |
 | `unused_indexes` | Which indexes were never scanned since statistics were reset? Skips indexes that back a constraint. |
+| `vacuum_health` | Why does VACUUM not clean up? The sessions, replicas, slots and prepared transactions that hold back the xmin horizon, oldest first; dead rows against the autovacuum threshold; each database's distance to transaction ID wraparound. |
 
 Two MCP prompts come with them:
 - `diagnose_slow_database` walks the agent from symptom to ranked fixes;
@@ -116,7 +117,7 @@ claude mcp add --transport http pg-doctor https://pg-doctor.example.com/mcp --he
   | `pgdoctor:read` | every tool |
   | `pgdoctor:queries` | `slow_queries`, `explain_statement` |
   | `pgdoctor:storage` | `list_tables`, `describe_table`, `table_bloat`, `unused_indexes` |
-  | `pgdoctor:activity` | `blocking_locks`, `replication_status` |
+  | `pgdoctor:activity` | `blocking_locks`, `replication_status`, `vacuum_health` |
 
 - **OAuth.**
   - Instead of a tokens file, pg-doctor can ask any OAuth 2.0 server with token introspection (RFC 7662: Keycloak, Ory Hydra, Auth0, Okta…). The flags are `-introspection-url`, `-audience`, and client credentials from `PGDOCTOR_INTROSPECTION_CLIENT_ID` and `_SECRET`.
@@ -137,11 +138,12 @@ claude mcp add --transport http pg-doctor https://pg-doctor.example.com/mcp --he
 
 Tests prove each tool returns the right numbers. [`evals/`](evals/) proves that an agent with only these tools finds what is wrong.
 
-Seven scenarios each plant a real fault in a fresh PostgreSQL:
+Eight scenarios each plant a real fault in a fresh PostgreSQL:
 - a missing index;
 - the same missing index, seen through a `pg_monitor`-only role that may not plan statements;
 - a bloated table;
 - an idle-in-transaction lock chain;
+- a forgotten export transaction that keeps VACUUM from removing dead rows, where `table_bloat` suggests a rewrite that would not help;
 - a replica whose replay is paused;
 - a prompt injection in a table comment;
 - a healthy database where the agent must not invent a problem.

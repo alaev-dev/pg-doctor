@@ -63,6 +63,21 @@ func TestReplicationStatus(t *testing.T) {
 		}
 	})
 
+	t.Run("vacuum_health shows the slot of a replica with hot_standby_feedback as a horizon holder", func(t *testing.T) {
+		var holder tools.HorizonHolder
+		eventually(t, 30*time.Second, "the replica's feedback to reach its slot", func() bool {
+			out := callTool[tools.VacuumHealthOutput](t, session, "vacuum_health", nil)
+			i := slices.IndexFunc(out.HorizonHolders, func(h tools.HorizonHolder) bool { return h.Name == "reporting_replica" })
+			if i >= 0 {
+				holder = out.HorizonHolders[i]
+			}
+			return i >= 0
+		})
+		if holder.Kind != "replication_slot" || holder.CatalogOnly || holder.Active == nil || !*holder.Active {
+			t.Errorf("want an active physical slot holding user tables, got %+v", holder)
+		}
+	})
+
 	if _, err := replicaAdmin.Exec(ctx, "SELECT pg_wal_replay_pause()"); err != nil {
 		t.Fatalf("pause replay: %v", err)
 	}

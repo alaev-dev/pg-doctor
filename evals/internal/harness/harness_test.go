@@ -16,6 +16,7 @@ import (
 	"github.com/alaev-dev/pg-doctor/evals/internal/harness"
 	"github.com/alaev-dev/pg-doctor/evals/internal/scenario"
 	"github.com/alaev-dev/pg-doctor/internal/testpg"
+	"github.com/alaev-dev/pg-doctor/internal/tools"
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 )
@@ -173,8 +174,8 @@ func TestHarnessRunsATrialThroughRealPgDoctorTools(t *testing.T) {
 		for _, tl := range first["tools"].([]any) {
 			names = append(names, tl.(map[string]any)["name"].(string))
 		}
-		if !slices.IsSorted(names) || !slices.Contains(names, "explain_statement") || len(names) != 8 {
-			t.Errorf("want all eight tools sorted, got %v", names)
+		if !slices.IsSorted(names) || !slices.Equal(names, tools.AllToolNames()) {
+			t.Errorf("want every tool, sorted, got %v", names)
 		}
 		if first["cache_control"] == nil {
 			t.Error("want automatic prompt caching on agent requests")
