@@ -391,8 +391,8 @@ func vacuumBlocked() *Scenario {
 	return &Scenario{
 		Name:    "vacuum_blocked",
 		Summary: "a report export opened a repeatable-read transaction and went idle; VACUUM cannot remove job_queue's dead rows, and VACUUM FULL would keep them too",
-		Question: "Our job_queue table only ever holds about 5,000 jobs, yet it keeps growing and polling it gets slower. " +
-			"We ran VACUUM on it a minute ago and nothing changed. What is going on, and what should we do?",
+		Question: "Our job_queue table only ever holds about 5,000 jobs, yet it takes about 20 MB and polling it is slower than it should be. " +
+			"We just ran VACUUM on it and nothing changed. What is going on, and what should we do?",
 		Truth: "A session with application_name report-export (pid in facts) opened a REPEATABLE READ transaction, read customers and went idle in transaction. " +
 			"Its snapshot is older than every job_queue update since, so VACUUM could not remove any of the dead row versions: right after the VACUUM, " +
 			"job_queue has about 5,000 live rows and about 150,000 dead ones. VACUUM FULL or pg_repack would copy those rows too, so they do not help while the session is open. " +
