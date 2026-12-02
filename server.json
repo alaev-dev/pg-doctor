@@ -17,7 +17,7 @@
       "environmentVariables": [
         {
           "name": "DATABASE_URL",
-          "description": "Connection string of a PostgreSQL role with pg_monitor and nothing else",
+          "description": "Connection string of a dedicated PostgreSQL role with pg_monitor; table_bloat and explain_statement also need SELECT on the tables they look at",
           "isRequired": true,
           "isSecret": true
         }
