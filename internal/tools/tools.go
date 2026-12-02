@@ -47,7 +47,7 @@ func Register(s *mcp.Server, q Querier) {
 			"These are estimates: they are as fresh as the last ANALYZE (see last_analyze) and can be off by 10-20% for tables with wide or variable-width rows. " +
 			"Bloat is space the table occupies beyond what its live rows need; plain VACUUM makes it reusable but does not return it to the operating system. " +
 			"Before suggesting VACUUM FULL, mention that it holds an ACCESS EXCLUSIVE lock for the whole rewrite; pg_repack avoids that. " +
-			"Tables whose column statistics this role cannot see are skipped and counted in tables_without_stats.",
+			"pg_stats shows a table's columns only to roles with SELECT on it, so tables pg-doctor's role may not read are skipped and counted in tables_without_stats; tell the user that GRANT SELECT on them enables the estimate.",
 		Annotations: readOnly,
 	}, tableBloatHandler(q))
 
@@ -69,7 +69,7 @@ func Register(s *mcp.Server, q Querier) {
 			"You cannot pass SQL: only statements the database already recorded can be planned. " +
 			"The plan is generic: $1-style parameters have no values, so costs and row counts are estimates for an average value, and a plan for a specific value can differ. " +
 			"seq_scans lists tables read in full; on a large table that a WHERE clause filters, it is the usual sign of a missing index. Check the table's existing indexes with describe_table before recommending one. " +
-			"Needs PostgreSQL 16+ and pg_stat_statements.",
+			"Needs PostgreSQL 16+, pg_stat_statements, and SELECT on the statement's tables for pg-doctor's role: PostgreSQL checks privileges even to plan.",
 		Annotations: readOnly,
 	}, explainStatementHandler(q))
 

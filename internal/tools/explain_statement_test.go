@@ -2,6 +2,7 @@ package tools_test
 
 import (
 	"context"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -138,5 +139,28 @@ func TestExplainStatementExplainsAnUntypedParameter(t *testing.T) {
 	msg := callToolExpectError(t, session, "explain_statement", map[string]any{"queryid": id})
 	if !strings.Contains(msg, "cannot infer the type") {
 		t.Errorf("want an explanation of the untyped parameter, got %q", msg)
+	}
+}
+
+func TestExplainStatementExplainsAMissingSelectPrivilege(t *testing.T) {
+	ctx := context.Background()
+	admin := adminPool(t)
+	mustExec(t, admin, `
+		CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+		CREATE TABLE payouts (id bigserial PRIMARY KEY, account text NOT NULL);
+		CREATE ROLE monitor_only LOGIN PASSWORD 'pw' IN ROLE pg_monitor;`)
+	if _, err := admin.Exec(ctx, "SELECT id FROM payouts WHERE account = $1", "a"); err != nil {
+		t.Fatalf("workload: %v", err)
+	}
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatalf("parse dsn: %v", err)
+	}
+	u.User = url.UserPassword("monitor_only", "pw")
+	session := readOnlySessionFor(t, u.String())
+	id := queryIDContaining(t, callTool[tools.SlowQueriesOutput](t, session, "slow_queries", map[string]any{"limit": 100}), "FROM payouts WHERE account = $1")
+	msg := callToolExpectError(t, session, "explain_statement", map[string]any{"queryid": id})
+	if !strings.Contains(msg, "GRANT SELECT") || !strings.Contains(msg, "payouts") {
+		t.Errorf("want the missing privilege named with its fix, got %q", msg)
 	}
 }

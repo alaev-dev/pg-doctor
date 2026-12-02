@@ -21,4 +21,4 @@ Then in Claude Code:
 /plugin install pg-doctor@pg-doctor
 ```
 
-`PG_DOCTOR_DATABASE_URL` is separate from your application's `DATABASE_URL` on purpose: give pg-doctor its own role with `pg_monitor` and nothing else. See the [main README](../README.md) for the safety model and remote mode.
+`PG_DOCTOR_DATABASE_URL` is separate from your application's `DATABASE_URL` on purpose: give pg-doctor its own role with `pg_monitor`, plus `SELECT` on the tables you want bloat estimates and plans for. See the [main README](../README.md) for that trade-off, the safety model and remote mode.

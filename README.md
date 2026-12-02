@@ -7,6 +7,8 @@ An MCP server in Go that lets AI agents (Claude Code, Cursor, any MCP client) di
 
 Ask your agent *"why is the order page slow?"*. It finds the statement that dominates the database's time, plans it, sees the sequential scan, checks the table's indexes and recommends `CREATE INDEX CONCURRENTLY`. It does all of this with no way to run SQL of its own and without seeing a single row of your data.
 
+![Claude Code finds a missing index through pg-doctor in 12 seconds](docs/demo.gif)
+
 ```mermaid
 flowchart LR
   A["AI agent<br/>Claude Code, Cursor, …"] -- "MCP: stdio or Streamable HTTP" --> M
@@ -60,7 +62,10 @@ Give pg-doctor a dedicated role as well, so the database enforces the same limit
 ```sql
 CREATE ROLE pgdoctor LOGIN PASSWORD '...';
 GRANT pg_monitor TO pgdoctor;
+GRANT SELECT ON orders, customers TO pgdoctor;   -- for table_bloat and explain_statement
 ```
+
+The last line is a trade-off. PostgreSQL shows a table's planner statistics (`pg_stats`) only to roles that may read the table, and it checks that privilege even to plan a statement it will not run. So `table_bloat` and `explain_statement` need `SELECT` on the tables they look at; `pg_read_all_data` grants it on all of them. pg-doctor returns no rows either way, because no tool selects from your tables. The grant only means the database no longer stops pg-doctor from reading them. Without it the other six tools work as before. `table_bloat` counts the tables it cannot see in `tables_without_stats`, and `explain_statement` names the table it may not read.
 
 ## Use it
 
@@ -90,7 +95,7 @@ claude --mcp-config demo/mcp.json --strict-mcp-config --allowedTools 'mcp__pg-do
 > The order history page in our shop got slow. Find out why using pg-doctor.
 ```
 
-`demo/demo.tape` records that session as a GIF with [VHS](https://github.com/charmbracelet/vhs): `vhs demo/demo.tape`.
+The GIF at the top is that session, recorded with [VHS](https://github.com/charmbracelet/vhs) from `demo/demo.tape` (`vhs demo/demo.tape`). The tape starts Claude Code in an empty folder with its built-in tools switched off (`--tools ''`), so pg-doctor is all the agent can use: it cannot read `demo/seed.sql` or run `psql`.
 
 ## Remote mode: HTTP, OAuth, scopes, audit, traces
 

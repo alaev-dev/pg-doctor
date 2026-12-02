@@ -129,6 +129,9 @@ func explainGeneric(ctx context.Context, pool RawConnPool, text string) (*planJS
 		if errors.As(err, &pgErr) && (pgErr.Code == "42P18" || pgErr.Code == "42725") {
 			return nil, fmt.Errorf("PostgreSQL cannot infer the type of a $n parameter in this statement (%s), so it cannot be planned without values; try another statement, or ask a human to run EXPLAIN with real values", pgErr.Message)
 		}
+		if errors.As(err, &pgErr) && pgErr.Code == "42501" {
+			return nil, fmt.Errorf("pg-doctor's role may not read a table in this statement (%s): PostgreSQL checks SELECT privileges even to plan a statement it will not run. Continue with describe_table, and tell the user that GRANT SELECT on that table to pg-doctor's role enables plans; pg-doctor returns no rows either way", pgErr.Message)
+		}
 		return nil, fmt.Errorf("explain statement: %w", err)
 	}
 	if len(results) != 1 || len(results[0].Rows) != 1 || len(results[0].Rows[0]) != 1 {

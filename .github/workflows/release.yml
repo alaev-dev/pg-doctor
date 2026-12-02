@@ -43,6 +43,8 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest
+          labels: |
+            org.opencontainers.image.description=Read-only PostgreSQL diagnostics for AI agents (MCP server)
       - uses: docker/build-push-action@v6
         with:
           context: .
