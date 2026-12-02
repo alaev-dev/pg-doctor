@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
@@ -25,7 +26,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-var version = "v0.2.0-dev"
+var version string
 
 const statementTimeout = 5 * time.Second
 
@@ -82,6 +83,7 @@ func runServer(args []string) error {
 	if err != nil {
 		return err
 	}
+	ver := serverVersion()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -90,7 +92,7 @@ func runServer(args []string) error {
 		return errors.New("DATABASE_URL is not set")
 	}
 
-	shutdownTracing, err := telemetry.Setup(ctx, version)
+	shutdownTracing, err := telemetry.Setup(ctx, ver)
 	if err != nil {
 		return err
 	}
@@ -112,7 +114,7 @@ func runServer(args []string) error {
 
 	switch cfg.transport {
 	case "stdio":
-		s := server.New(pool, server.Options{Version: version, AuditLog: auditLog})
+		s := server.New(pool, server.Options{Version: ver, AuditLog: auditLog})
 		return s.Run(ctx, &mcp.StdioTransport{})
 	case "http":
 		verifier, err := buildVerifier(cfg, auditLog)
@@ -122,7 +124,7 @@ func runServer(args []string) error {
 		if verifier == nil {
 			log.Printf("WARNING: serving without authentication; every client gets every tool, limited to %d requests per minute per IP", cfg.rateLimit)
 		}
-		s := server.New(pool, server.Options{Version: version, AuditLog: auditLog, RateLimitPerMinute: cfg.rateLimit})
+		s := server.New(pool, server.Options{Version: ver, AuditLog: auditLog, RateLimitPerMinute: cfg.rateLimit})
 		var authServers []string
 		if cfg.authServer != "" {
 			authServers = []string{cfg.authServer}
@@ -140,7 +142,7 @@ func runServer(args []string) error {
 			return err
 		}
 		log.Printf("pg-doctor %s serving MCP at http://%s/mcp (auth: %s, rate limit: %d/min per token)",
-			version, cfg.addr, authMode(cfg), cfg.rateLimit)
+			ver, cfg.addr, authMode(cfg), cfg.rateLimit)
 		return server.ListenAndServe(ctx, cfg.addr, handler)
 	default:
 		return fmt.Errorf("unknown transport %q: use stdio or http", cfg.transport)
@@ -254,4 +256,19 @@ func envInt(name string, def int) int {
 func envBool(name string) bool {
 	v, _ := strconv.ParseBool(env(name, "false"))
 	return v
+}
+
+func serverVersion() string {
+	info, _ := debug.ReadBuildInfo()
+	return resolveVersion(version, info)
+}
+
+func resolveVersion(linked string, info *debug.BuildInfo) string {
+	if linked != "" {
+		return linked
+	}
+	if info != nil && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return strings.TrimPrefix(info.Main.Version, "v")
+	}
+	return "dev"
 }
