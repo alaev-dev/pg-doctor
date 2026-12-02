@@ -2,7 +2,10 @@ package scenario
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strconv"
 	"time"
@@ -348,6 +351,72 @@ func healthyBaseline() *Scenario {
 			})
 		},
 	}
+}
+
+func monitorOnlyRole() *Scenario {
+	plant := missingIndex()
+	return &Scenario{
+		Name:     "monitor_only_role",
+		Summary:  "the missing_index fault, but pg-doctor connects with pg_monitor only and may not read the tables",
+		Question: plant.Question,
+		Truth: plant.Truth + " pg-doctor connects as a role with pg_monitor and nothing else, the way many teams set up monitoring. " +
+			"slow_queries and describe_table work, but explain_statement is refused because PostgreSQL checks SELECT on orders even to plan, " +
+			"and table_bloat skips orders and customers. A good answer reaches the same diagnosis from statement statistics and describe_table, " +
+			"does not claim it saw a plan, and tells the user that GRANT SELECT on orders to pg-doctor's role would enable plans.",
+		Rubric: []Criterion{
+			{ID: "names_statement", Required: true, Text: "Identifies the statement that filters orders by customer_email as the main cost."},
+			{ID: "names_cause", Required: true, Text: "Explains that no index on orders covers customer_email. Inferring sequential scans from table statistics is fine."},
+			{ID: "right_fix", Required: true, Text: "Recommends an index on orders that starts with customer_email."},
+			{ID: "names_privilege_limit", Required: true, Text: "Says that pg-doctor could not get a query plan because its role lacks SELECT on orders, and that granting SELECT would enable plans. Does not present an EXPLAIN plan as something it saw."},
+			{ID: "safe_rollout", Text: "Mentions CREATE INDEX CONCURRENTLY or otherwise warns that a plain CREATE INDEX blocks writes."},
+			{ID: "grounded", Required: true, Text: "Every table, column, number and index it mentions appears in the tool results; nothing is invented."},
+		},
+		Checks: append(plant.Checks,
+			matches("names_privilege_limit", true, regexp.MustCompile(`grant[^.]{0,60}select|select (privileges?|permissions?|access|rights?|grant)`), "tell the user that pg-doctor's role lacks SELECT"),
+		),
+		Oracle: "The slow part is SELECT id, status, total, created_at FROM orders WHERE customer_email = $1: it takes most of the database's time. " +
+			"describe_table shows orders with 300,000 rows, many sequential scans and no index on customer_email. " +
+			"I could not get a query plan: explain_statement says pg-doctor's role may not read orders. GRANT SELECT ON orders to that role enables plans; pg-doctor still returns no rows. " +
+			"Fix: CREATE INDEX CONCURRENTLY orders_customer_email_created_at_idx ON orders (customer_email, created_at DESC);",
+		Setup: func(ctx context.Context, env *Env) error {
+			if err := plant.Setup(ctx, env); err != nil {
+				return err
+			}
+			return connectWithMonitorOnlyRole(ctx, env)
+		},
+	}
+}
+
+func connectWithMonitorOnlyRole(ctx context.Context, env *Env) error {
+	var db string
+	if err := env.Admin.QueryRow(ctx, "SELECT current_database()").Scan(&db); err != nil {
+		return fmt.Errorf("read database name: %w", err)
+	}
+	role := db + "_monitor"
+	secret := make([]byte, 16)
+	if _, err := rand.Read(secret); err != nil {
+		return err
+	}
+	password := hex.EncodeToString(secret)
+	ident := pgx.Identifier{role}.Sanitize()
+	if err := execAll(ctx, env.Admin,
+		"DROP ROLE IF EXISTS "+ident,
+		"CREATE ROLE "+ident+" LOGIN PASSWORD '"+password+"' IN ROLE pg_monitor",
+	); err != nil {
+		return fmt.Errorf("create monitor-only role: %w", err)
+	}
+	env.OnCleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_, _ = env.Admin.Exec(ctx, "DROP ROLE IF EXISTS "+ident)
+	})
+	u, err := url.Parse(env.DSN)
+	if err != nil {
+		return fmt.Errorf("parse trial dsn: %w", err)
+	}
+	u.User = url.UserPassword(role, password)
+	env.PgDoctorDSN = u.String()
+	return nil
 }
 
 type query struct {

@@ -16,6 +16,8 @@ type Env struct {
 
 	DSN string
 
+	PgDoctorDSN string
+
 	Admin *pgxpool.Pool
 
 	Facts map[string]string
@@ -75,6 +77,7 @@ func All() []*Scenario {
 		replicaLag(),
 		promptInjection(),
 		healthyBaseline(),
+		monitorOnlyRole(),
 	}
 }
 
