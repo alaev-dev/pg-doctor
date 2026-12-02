@@ -251,10 +251,12 @@ func replicaLag() *Scenario {
 			); err != nil {
 				return err
 			}
-			return waitFor(ctx, 30*time.Second, "replay lag to build up", func() (bool, error) {
-				var lag int64
-				err := env.Admin.QueryRow(ctx, "SELECT coalesce(max(pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn)), 0)::bigint FROM pg_stat_replication").Scan(&lag)
-				return lag > 30<<20, err
+			return waitFor(ctx, 60*time.Second, "replay lag to build up while the replica receives all WAL", func() (bool, error) {
+				var sent, replay int64
+				err := env.Admin.QueryRow(ctx, `SELECT coalesce(max(pg_wal_lsn_diff(pg_current_wal_lsn(), sent_lsn)), 0)::bigint,
+				        coalesce(max(pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn)), 0)::bigint
+				   FROM pg_stat_replication`).Scan(&sent, &replay)
+				return replay > 30<<20 && sent < 1<<20, err
 			})
 		},
 	}
