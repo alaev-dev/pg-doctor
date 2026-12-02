@@ -30,6 +30,7 @@ func Start(ctx context.Context) (*Cluster, error) {
 			"-c", "shared_preload_libraries=pg_stat_statements",
 			"-c", "compute_query_id=on",
 			"-c", "track_io_timing=on",
+			"-c", "max_prepared_transactions=4",
 		),
 	)
 	if err != nil {
@@ -72,7 +73,7 @@ func (c *Cluster) StartReplica(ctx context.Context, slot string) (*Replica, erro
 	script := fmt.Sprintf(`set -e
 pg_basebackup -h %s -U app -D /tmp/replica -R -X stream -C -S %s --checkpoint=fast -v
 chmod 700 /tmp/replica
-exec postgres -D /tmp/replica -c hot_standby=on -c hot_standby_feedback=on -c cluster_name=%s`, primaryIP, slot, slot)
+exec postgres -D /tmp/replica -c hot_standby=on -c hot_standby_feedback=on -c max_prepared_transactions=4 -c cluster_name=%s`, primaryIP, slot, slot)
 	ctr, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
 			Image:        image,

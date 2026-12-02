@@ -21,6 +21,7 @@ var toolScopes = map[string]string{
 	"describe_table":     ScopeStorage,
 	"blocking_locks":     ScopeActivity,
 	"replication_status": ScopeActivity,
+	"vacuum_health":      ScopeActivity,
 }
 
 func AllScopes() []string {

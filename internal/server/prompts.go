@@ -13,6 +13,7 @@ const diagnoseSlowDatabase = `Find out why this PostgreSQL database is slow, usi
 2. For the heaviest statements, call explain_statement with their queryid. A Seq Scan on a large table with a selective filter suggests a missing index: confirm with describe_table that no index covers the column, then say which index would help and why.
 3. Call blocking_locks. If sessions wait, name the root blocker (waiting=false), its application, user and state, and how long its transaction has been open.
 4. Call table_bloat. Large bloat on a table that appears in the slow statements makes scans slower; say whether VACUUM is enough or a rewrite is needed, and what that locks.
+   If a table keeps many dead rows although it was vacuumed recently, call vacuum_health: an old horizon holder (often a session idle in transaction) keeps VACUUM, VACUUM FULL and pg_repack from removing them, so name it before suggesting any vacuum.
 5. Call replication_status if reads go to replicas or disk usage grows.
 6. Call unused_indexes only if writes are slow or disk is the concern.
 

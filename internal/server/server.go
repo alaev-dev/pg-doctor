@@ -20,7 +20,7 @@ type Options struct {
 
 const instructions = `pg-doctor gives read-only statistics about one PostgreSQL database. It cannot change the database and cannot run SQL you write.
 
-Where to start: slow_queries for "the database is slow" (then explain_statement and describe_table to confirm a missing index), blocking_locks for "requests hang", replication_status for stale replicas or growing WAL, list_tables, table_bloat and unused_indexes for disk usage and write overhead. The diagnose_slow_database prompt walks through them.
+Where to start: slow_queries for "the database is slow" (then explain_statement and describe_table to confirm a missing index), blocking_locks for "requests hang", replication_status for stale replicas or growing WAL, list_tables, table_bloat and unused_indexes for disk usage and write overhead, vacuum_health when dead rows survive VACUUM or for transaction ID wraparound. The diagnose_slow_database prompt walks through them.
 
 Read the caveats in each tool description and repeat the relevant ones in your answer: statistics are cumulative since a reset time, bloat is an estimate, replicas keep their own index statistics.
 

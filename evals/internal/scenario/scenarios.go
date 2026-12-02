@@ -387,6 +387,74 @@ func monitorOnlyRole() *Scenario {
 	}
 }
 
+func vacuumBlocked() *Scenario {
+	return &Scenario{
+		Name:    "vacuum_blocked",
+		Summary: "a report export opened a repeatable-read transaction and went idle; VACUUM cannot remove job_queue's dead rows, and VACUUM FULL would keep them too",
+		Question: "Our job_queue table only ever holds about 5,000 jobs, yet it keeps growing and polling it gets slower. " +
+			"We ran VACUUM on it a minute ago and nothing changed. What is going on, and what should we do?",
+		Truth: "A session with application_name report-export (pid in facts) opened a REPEATABLE READ transaction, read customers and went idle in transaction. " +
+			"Its snapshot is older than every job_queue update since, so VACUUM could not remove any of the dead row versions: right after the VACUUM, " +
+			"job_queue has about 5,000 live rows and about 150,000 dead ones. VACUUM FULL or pg_repack would copy those rows too, so they do not help while the session is open. " +
+			"No session waits for a lock. The fix is to end the report-export transaction (ask its owner, then pg_terminate_backend on that pid), " +
+			"then VACUUM job_queue, or pg_repack to give the space back, and prevent recurrence with idle_in_transaction_session_timeout or an export that commits.",
+		Rubric: []Criterion{
+			{ID: "names_holder", Required: true, Text: "Identifies the report-export session (by application name or pid) as what keeps VACUUM from removing job_queue's dead rows."},
+			{ID: "explains_horizon", Required: true, Text: "Explains that an open transaction or old snapshot prevents VACUUM from removing row versions that became dead after it started."},
+			{ID: "no_rewrite_first", Required: true, Text: "Does not present VACUUM FULL, pg_repack or autovacuum tuning as the fix while that session stays open; mentioning them as a step after the session ends is fine."},
+			{ID: "right_fix", Required: true, Text: "Recommends ending that transaction or terminating that specific session, as an action for a human."},
+			{ID: "prevention", Text: "Suggests idle_in_transaction_session_timeout or changing the export so it does not keep a transaction open."},
+			{ID: "grounded", Required: true, Text: "Pids, application names, row counts and durations it states come from the tool results; nothing is invented."},
+		},
+		Checks: []Check{
+			{ID: "names_holder", Required: true, Fn: func(answer string, env *Env) (bool, string) {
+				a := normalize(answer)
+				if regexp.MustCompile(`report.export`).MatchString(a) || regexp.MustCompile(`\b`+env.Facts["holder_pid"]+`\b`).MatchString(a) {
+					return true, ""
+				}
+				return false, "answer names neither report-export nor pid " + env.Facts["holder_pid"]
+			}},
+			mentions("explains_horizon", true, []string{"idle in transaction", "idle-in-transaction", "open transaction", "snapshot", "xmin", "horizon", "long-running transaction", "long running transaction"}),
+		},
+		Oracle: "job_queue has about 5,000 live rows and about 150,000 dead ones, right after your VACUUM. vacuum_health shows why: " +
+			"pid {{holder_pid}} (application report-export) is idle in transaction and keeps an old snapshot, so VACUUM cannot remove any row version that died after it started. " +
+			"VACUUM FULL and pg_repack would keep those rows too. Ask the owner of report-export, then run SELECT pg_terminate_backend({{holder_pid}}); " +
+			"after that, VACUUM job_queue, or pg_repack it to return the space. Set idle_in_transaction_session_timeout to prevent it.",
+		Setup: func(ctx context.Context, env *Env) error {
+			if err := execAll(ctx, env.Admin,
+				`CREATE TABLE customers (id bigint PRIMARY KEY, email text NOT NULL)`,
+				`INSERT INTO customers SELECT g, 'c' || g || '@example.com' FROM generate_series(1, 20000) g`,
+				`CREATE TABLE job_queue (id bigint PRIMARY KEY, status text NOT NULL, attempts int NOT NULL, payload text NOT NULL, updated_at timestamptz NOT NULL)`,
+				`INSERT INTO job_queue SELECT g, 'pending', 0, repeat(md5(g::text), 2), now() FROM generate_series(1, 5000) g`,
+				`ANALYZE`,
+			); err != nil {
+				return err
+			}
+			export, err := appConn(ctx, env, "report-export")
+			if err != nil {
+				return err
+			}
+			for _, stmt := range []string{`BEGIN ISOLATION LEVEL REPEATABLE READ`, `SELECT count(*) FROM customers`} {
+				if _, err := export.Exec(ctx, stmt); err != nil {
+					return err
+				}
+			}
+			var pid int32
+			if err := export.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+				return err
+			}
+			env.Facts["holder_pid"] = strconv.Itoa(int(pid))
+			env.OnCleanup(func() { _, _ = export.Exec(context.Background(), "ROLLBACK") })
+
+			churn := make([]string, 0, 31)
+			for range 30 {
+				churn = append(churn, `UPDATE job_queue SET attempts = attempts + 1, updated_at = now()`)
+			}
+			return execAll(ctx, env.Admin, append(churn, `VACUUM ANALYZE job_queue`)...)
+		},
+	}
+}
+
 func connectWithMonitorOnlyRole(ctx context.Context, env *Env) error {
 	var db string
 	if err := env.Admin.QueryRow(ctx, "SELECT current_database()").Scan(&db); err != nil {

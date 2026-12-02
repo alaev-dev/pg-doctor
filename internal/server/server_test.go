@@ -189,7 +189,7 @@ func TestTokenScopesLimitTools(t *testing.T) {
 
 	t.Run("a scoped token sees only its tools", func(t *testing.T) {
 		got := toolNames(t, r.connect(t, "activity-bot"))
-		if !slices.Equal(got, []string{"blocking_locks", "replication_status"}) {
+		if !slices.Equal(got, []string{"blocking_locks", "replication_status", "vacuum_health"}) {
 			t.Errorf("activity-bot must see only the activity tools, got %v", got)
 		}
 	})
@@ -353,9 +353,19 @@ func TestPrompts(t *testing.T) {
 		t.Fatalf("get prompt: %v", err)
 	}
 	body := res.Messages[0].Content.(*mcp.TextContent).Text
-	for _, want := range []string{"checkout p99 is 2s", "slow_queries", "blocking_locks", "table_bloat"} {
+	for _, want := range []string{"checkout p99 is 2s", "slow_queries", "blocking_locks", "table_bloat", "vacuum_health"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("prompt should mention %q", want)
+		}
+	}
+}
+
+func TestInstructionsTellTheAgentWhenToUseEveryTool(t *testing.T) {
+	session := inMemorySession(t, server.New(readOnlyPool(t), server.Options{Version: "test"}))
+	instructions := session.InitializeResult().Instructions
+	for _, name := range tools.AllToolNames() {
+		if !strings.Contains(instructions, name) {
+			t.Errorf("server instructions never mention %s, so an agent has no hint when to call it", name)
 		}
 	}
 }
