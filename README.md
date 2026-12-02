@@ -137,8 +137,9 @@ claude mcp add --transport http pg-doctor https://pg-doctor.example.com/mcp --he
 
 Tests prove each tool returns the right numbers. [`evals/`](evals/) proves that an agent with only these tools finds what is wrong.
 
-Six scenarios each plant a real fault in a fresh PostgreSQL:
+Seven scenarios each plant a real fault in a fresh PostgreSQL:
 - a missing index;
+- the same missing index, seen through a `pg_monitor`-only role that may not plan statements;
 - a bloated table;
 - an idle-in-transaction lock chain;
 - a replica whose replay is paused;

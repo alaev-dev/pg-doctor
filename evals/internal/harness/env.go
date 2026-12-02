@@ -39,7 +39,7 @@ func NewEnv(ctx context.Context, cluster *testpg.Cluster, s *scenario.Scenario, 
 	if err != nil {
 		return nil, fmt.Errorf("connect to trial database: %w", err)
 	}
-	env := &scenario.Env{Cluster: cluster, DSN: dsn, Admin: admin, Facts: map[string]string{}}
+	env := &scenario.Env{Cluster: cluster, DSN: dsn, PgDoctorDSN: dsn, Admin: admin, Facts: map[string]string{}}
 	env.OnCleanup(func() {
 		admin.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

@@ -124,7 +124,7 @@ func runTrial(ctx context.Context, client anthropic.Client, cluster *testpg.Clus
 		runErr error
 	)
 	if cfg.Backend == BackendAPI {
-		pool, err := db.Connect(ctx, env.DSN, 5*time.Second)
+		pool, err := db.Connect(ctx, env.PgDoctorDSN, 5*time.Second)
 		if err != nil {
 			return nil, fail("setup", err)
 		}
@@ -136,7 +136,7 @@ func runTrial(ctx context.Context, client anthropic.Client, cluster *testpg.Clus
 		defer session.Close()
 		tr, runErr = RunAgent(trialCtx, client, cfg.Agent, session, s.Question)
 	} else {
-		tr, runErr = cfg.ClaudeCode.Investigate(trialCtx, cfg.Agent, env.DSN, s.Question)
+		tr, runErr = cfg.ClaudeCode.Investigate(trialCtx, cfg.Agent, env.PgDoctorDSN, s.Question)
 	}
 	err = runErr
 	transcript := filepath.Join("transcripts", fmt.Sprintf("%s-%d.json", s.Name, rep))
