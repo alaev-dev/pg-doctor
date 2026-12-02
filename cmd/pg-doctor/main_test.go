@@ -1,6 +1,7 @@
 package main
 
 import (
+	"runtime/debug"
 	"strings"
 	"testing"
 )
@@ -67,5 +68,28 @@ func TestBuildVerifierAllowsExplicitlyUnauthenticatedHTTP(t *testing.T) {
 func TestTokenRejectsNegativeTTL(t *testing.T) {
 	if err := runToken([]string{"-name", "ci", "-ttl", "-1h"}); err == nil {
 		t.Error("a negative ttl must be rejected, not turned into a token that never expires")
+	}
+}
+
+func TestResolveVersion(t *testing.T) {
+	module := func(v string) *debug.BuildInfo {
+		return &debug.BuildInfo{Main: debug.Module{Path: "github.com/alaev-dev/pg-doctor", Version: v}}
+	}
+	cases := map[string]struct {
+		linked string
+		info   *debug.BuildInfo
+		want   string
+	}{
+		"release builds report the version linked in by goreleaser or docker": {linked: "0.2.0", info: module("(devel)"), want: "0.2.0"},
+		"go install reports the module version without the v prefix":          {info: module("v0.2.0"), want: "0.2.0"},
+		"a source build without a module version reports dev":                 {info: module("(devel)"), want: "dev"},
+		"a binary without build info reports dev":                             {want: "dev"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := resolveVersion(c.linked, c.info); got != c.want {
+				t.Errorf("resolveVersion = %q, want %q", got, c.want)
+			}
+		})
 	}
 }

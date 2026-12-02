@@ -58,8 +58,8 @@ The agent never gets raw SQL. Safety is enforced by the connection and the code,
 Give pg-doctor a dedicated role as well, so the database enforces the same limits:
 
 ```sql
-CREATE ROLE pg_doctor LOGIN PASSWORD '...';
-GRANT pg_monitor TO pg_doctor;
+CREATE ROLE pgdoctor LOGIN PASSWORD '...';
+GRANT pg_monitor TO pgdoctor;
 ```
 
 ## Use it
@@ -68,14 +68,14 @@ GRANT pg_monitor TO pg_doctor;
 
 ```bash
 go install github.com/alaev-dev/pg-doctor/cmd/pg-doctor@latest
-export PG_DOCTOR_DATABASE_URL=postgres://pg_doctor:...@localhost:5432/app
+export PG_DOCTOR_DATABASE_URL=postgres://pgdoctor:...@localhost:5432/app
 claude plugin marketplace add alaev-dev/pg-doctor && claude plugin install pg-doctor@pg-doctor
 ```
 
 **Any MCP client over stdio:**
 
 ```bash
-claude mcp add pg-doctor -e DATABASE_URL=postgres://pg_doctor:...@localhost:5432/app -- pg-doctor
+claude mcp add pg-doctor -e DATABASE_URL=postgres://pgdoctor:...@localhost:5432/app -- pg-doctor
 # or without Go:
 claude mcp add pg-doctor -- docker run -i --rm -e DATABASE_URL=postgres://... ghcr.io/alaev-dev/pg-doctor
 ```
@@ -98,7 +98,7 @@ Run pg-doctor once next to the database and let agents connect over Streamable H
 
 ```bash
 pg-doctor token -name ci-bot -scopes pgdoctor:activity -ttl 720h   # prints the token once, and its hash entry
-DATABASE_URL=postgres://pg_doctor:...@db:5432/app \
+DATABASE_URL=postgres://pgdoctor:...@db:5432/app \
 pg-doctor -transport http -addr :8080 -tokens-file tokens.json -resource-url https://pg-doctor.example.com/mcp
 
 claude mcp add --transport http pg-doctor https://pg-doctor.example.com/mcp --header "Authorization: Bearer pgd_…"

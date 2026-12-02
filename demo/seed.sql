@@ -1,6 +1,6 @@
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
-CREATE ROLE pg_doctor LOGIN PASSWORD 'pg_doctor';
-GRANT pg_monitor TO pg_doctor;
+CREATE ROLE pgdoctor LOGIN PASSWORD 'pgdoctor';
+GRANT pg_monitor TO pgdoctor;
 
 CREATE TABLE customers (
   id bigserial PRIMARY KEY,
@@ -37,6 +37,7 @@ INSERT INTO events SELECT g, 'click', repeat(md5(g::text), 4) FROM generate_seri
 DELETE FROM events WHERE id % 5 <> 0;
 VACUUM ANALYZE events;
 ANALYZE;
+SELECT pg_stat_statements_reset();
 
 SELECT format('SELECT id, status, total, created_at FROM orders WHERE customer_email = %L ORDER BY created_at DESC',
               'user' || (g * 37 % 20000) || '@example.com')

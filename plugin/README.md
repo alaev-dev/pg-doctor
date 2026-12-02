@@ -11,7 +11,7 @@ Read-only PostgreSQL diagnostics in Claude Code:
 
 ```bash
 go install github.com/alaev-dev/pg-doctor/cmd/pg-doctor@latest   # the MCP server binary
-export PG_DOCTOR_DATABASE_URL=postgres://pg_doctor:...@localhost:5432/app
+export PG_DOCTOR_DATABASE_URL=postgres://pgdoctor:...@localhost:5432/app
 ```
 
 Then in Claude Code:

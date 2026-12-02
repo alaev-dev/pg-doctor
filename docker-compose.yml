@@ -18,7 +18,7 @@ services:
   pg-doctor:
     build: .
     environment:
-      DATABASE_URL: postgres://pg_doctor:pg_doctor@postgres:5432/shop?sslmode=disable
+      DATABASE_URL: postgres://pgdoctor:pgdoctor@postgres:5432/shop?sslmode=disable
     command: ["-transport", "http", "-addr", ":8080", "-tokens-file", "/demo/tokens.json", "-resource-url", "http://localhost:8080/mcp"]
     volumes:
       - ./demo/tokens.json:/demo/tokens.json:ro
