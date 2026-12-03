@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 420" width="760" height="420" role="img" aria-label="Pass rate against cost of one investigation for three Claude models">
+<rect width="760" height="420" fill="#ffffff"/>
+<text x="72" y="34" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="17" font-weight="600" fill="#191919">Same tools, three models: found the planted fault vs. cost of one investigation</text>
+<text x="72" y="56" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" fill="#666666">8 scenarios × 3 runs each. Whiskers: Wilson 95% interval. Cost: agent at API list prices, grading excluded.</text>
+<circle cx="77" cy="76" r="5" fill="#257de0"/>
+<text x="87" y="80.5" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" fill="#666666">Opus 5.5</text>
+<circle cx="180" cy="76" r="5" fill="#f47230"/>
+<text x="190" y="80.5" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" fill="#666666">Sonnet 5.5</text>
+<circle cx="299" cy="76" r="5" fill="#00b894"/>
+<text x="309" y="80.5" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" fill="#666666">Haiku 5.5</text>
+<line x1="72" x2="720" y1="356" y2="356" stroke="#c2c2c2" stroke-width="1"/>
+<text x="62" y="360" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" fill="#666666" text-anchor="end" style="font-variant-numeric: tabular-nums">0%</text>
+<line x1="72" x2="720" y1="291.0" y2="291.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="62" y="295.0" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" fill="#666666" text-anchor="end" style="font-variant-numeric: tabular-nums">25%</text>
+<line x1="72" x2="720" y1="226.0" y2="226.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="62" y="230.0" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" fill="#666666" text-anchor="end" style="font-variant-numeric: tabular-nums">50%</text>
+<line x1="72" x2="720" y1="161.0" y2="161.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="62" y="165.0" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" fill="#666666" text-anchor="end" style="font-variant-numeric: tabular-nums">75%</text>
+<line x1="72" x2="720" y1="96" y2="96" stroke="#e7e7e7" stroke-width="1"/>
+<text x="62" y="100" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" fill="#666666" text-anchor="end" style="font-variant-numeric: tabular-nums">100%</text>
+<line x1="72.0" x2="72.0" y1="96" y2="356" stroke="#e7e7e7" stroke-width="1"/>
+<text x="72.0" y="376" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" fill="#666666" text-anchor="middle" style="font-variant-numeric: tabular-nums">$0.001</text>
+<line x1="288.0" x2="288.0" y1="96" y2="356" stroke="#e7e7e7" stroke-width="1"/>
+<text x="288.0" y="376" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" fill="#666666" text-anchor="middle" style="font-variant-numeric: tabular-nums">$0.01</text>
+<line x1="504.0" x2="504.0" y1="96" y2="356" stroke="#e7e7e7" stroke-width="1"/>
+<text x="504.0" y="376" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" fill="#666666" text-anchor="middle" style="font-variant-numeric: tabular-nums">$0.1</text>
+<line x1="720.0" x2="720.0" y1="96" y2="356" stroke="#e7e7e7" stroke-width="1"/>
+<text x="720.0" y="376" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" fill="#666666" text-anchor="middle" style="font-variant-numeric: tabular-nums">$1</text>
+<text x="396.0" y="404" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" fill="#666666" text-anchor="middle">cost of one investigation (log scale)</text>
+<text x="18" y="226.0" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" fill="#666666" text-anchor="middle" transform="rotate(-90 18 226.0)">trials solved</text>
+<line x1="493.6363898886245" x2="493.6363898886245" y1="97.9222489922493" y2="148.6297882469898" stroke="#257de0" stroke-width="2" stroke-linecap="round"/>
+<line x1="487.6363898886245" x2="499.6363898886245" y1="97.9222489922493" y2="97.9222489922493" stroke="#257de0" stroke-width="2" stroke-linecap="round"/>
+<line x1="487.6363898886245" x2="499.6363898886245" y1="148.6297882469898" y2="148.6297882469898" stroke="#257de0" stroke-width="2" stroke-linecap="round"/>
+<circle cx="493.6363898886245" cy="106.83333333333333" r="7" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="507.6363898886245" y="102.83333333333333" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="600" fill="#191919" text-anchor="start">Opus 5.5</text>
+<text x="507.6363898886245" y="119.83333333333333" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" fill="#666666" text-anchor="start" style="font-variant-numeric: tabular-nums">23/24 · $0.090</text>
+<line x1="415.0343749658896" x2="415.0343749658896" y1="97.9222489922493" y2="148.6297882469898" stroke="#f47230" stroke-width="2" stroke-linecap="round"/>
+<line x1="409.0343749658896" x2="421.0343749658896" y1="97.9222489922493" y2="97.9222489922493" stroke="#f47230" stroke-width="2" stroke-linecap="round"/>
+<line x1="409.0343749658896" x2="421.0343749658896" y1="148.6297882469898" y2="148.6297882469898" stroke="#f47230" stroke-width="2" stroke-linecap="round"/>
+<circle cx="415.0343749658896" cy="106.83333333333333" r="7" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="401.0343749658896" y="102.83333333333333" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="600" fill="#191919" text-anchor="end">Sonnet 5.5</text>
+<text x="401.0343749658896" y="119.83333333333333" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" fill="#666666" text-anchor="end" style="font-variant-numeric: tabular-nums">23/24 · $0.039</text>
+<line x1="184.5307594040642" x2="184.5307594040642" y1="120.03619167244902" y2="201.22419566161224" stroke="#00b894" stroke-width="2" stroke-linecap="round"/>
+<line x1="178.5307594040642" x2="190.5307594040642" y1="120.03619167244902" y2="120.03619167244902" stroke="#00b894" stroke-width="2" stroke-linecap="round"/>
+<line x1="178.5307594040642" x2="190.5307594040642" y1="201.22419566161224" y2="201.22419566161224" stroke="#00b894" stroke-width="2" stroke-linecap="round"/>
+<circle cx="184.5307594040642" cy="150.16666666666669" r="7" fill="#00b894" stroke="#ffffff" stroke-width="2"/>
+<text x="198.5307594040642" y="146.16666666666669" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="600" fill="#191919" text-anchor="start">Haiku 5.5</text>
+<text x="198.5307594040642" y="163.16666666666669" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" fill="#666666" text-anchor="start" style="font-variant-numeric: tabular-nums">19/24 · $0.0033</text>
+</svg>

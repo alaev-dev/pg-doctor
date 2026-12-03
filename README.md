@@ -155,12 +155,21 @@ The harness tests itself on every push without spending money:
 - the oracle answer passes, while empty, evasive and wrong-but-plausible answers fail;
 - the whole agent loop runs against a fake `claude` CLI and a fake Messages API.
 
-**Latest run: 17 of 18 trials solved (94%, 95% CI 74–99%).** An investigation takes about 20 seconds and about $0.10 at API prices. The evals also changed pg-doctor:
+**Latest run, 2026-12-03, 8 scenarios × 3 runs per model:** Opus 5.5 and Sonnet 5.5 solved 23 of 24 each, and Haiku 5.5 solved 19 of 24. An investigation takes 15 to 20 seconds. At API list prices it costs $0.09 with Opus, $0.04 with Sonnet and $0.003 with Haiku.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/evals-models-dark.svg">
+  <img alt="Trials solved against cost of one investigation: Opus 5.5 23 of 24 at $0.090, Sonnet 5.5 23 of 24 at $0.039, Haiku 5.5 19 of 24 at $0.0033" src="docs/evals-models-light.svg">
+</picture>
+
+Haiku solves every fault with one clear signal. It misses where a small number has to be weighed against a large one, such as 0.7 seconds of replay lag next to 90 MB of WAL that was received but never applied. The [evals README](evals/README.md#results) has the per-scenario results and what the transcripts show.
+
+The evals also changed pg-doctor:
 - they found the prompt-injection behaviour described under the safety model;
 - they found unrealistic statistics on the test stand;
 - they showed agents guessing where the tools were silent.
 
-The real evals run nightly in CI on a Claude Code subscription token (`claude setup-token`), with no API key needed. Results, failures and the full story: [evals/README.md](evals/README.md).
+The real evals can run nightly in CI on a Claude Code subscription token (`claude setup-token`, stored as the `CLAUDE_CODE_OAUTH_TOKEN` secret), with no API key needed. Without the secret the nightly job only prints how to enable it. Results, failures and the full story: [evals/README.md](evals/README.md).
 
 ## How this was built
 
