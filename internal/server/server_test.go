@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -43,6 +44,11 @@ type remote struct {
 
 func startRemote(t *testing.T, rateLimitPerMinute, burst int) *remote {
 	t.Helper()
+	return startRemoteWithSessionLimit(t, rateLimitPerMinute, burst, 0)
+}
+
+func startRemoteWithSessionLimit(t *testing.T, rateLimitPerMinute, burst, sessionsPerMinute int) *remote {
+	t.Helper()
 	pool := readOnlyPool(t)
 	r := &remote{tokens: map[string]string{}, audit: &syncBuffer{}}
 
@@ -64,6 +70,8 @@ func startRemote(t *testing.T, rateLimitPerMinute, burst int) *remote {
 		AuditLog:           slog.New(slog.NewJSONHandler(r.audit, nil)),
 		RateLimitPerMinute: rateLimitPerMinute,
 		RateLimitBurst:     burst,
+
+		SessionRateLimitPerMinute: sessionsPerMinute,
 	})
 	var handler http.Handler
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { handler.ServeHTTP(w, req) }))
@@ -86,18 +94,40 @@ func startRemote(t *testing.T, rateLimitPerMinute, burst int) *remote {
 
 func (r *remote) connect(t *testing.T, tokenName string) *mcp.ClientSession {
 	t.Helper()
+	session, err := r.dial(tokenName)
+	if err != nil {
+		t.Fatalf("connect as %s: %v", tokenName, err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	return session
+}
+
+func (r *remote) dial(tokenName string) (*mcp.ClientSession, error) {
 	transport := &mcp.StreamableClientTransport{
 		Endpoint:   r.url + "/mcp",
 		HTTPClient: &http.Client{Transport: bearer{token: r.tokens[tokenName]}},
 		MaxRetries: -1,
 	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "test-agent", Version: "test"}, nil)
-	session, err := client.Connect(context.Background(), transport, nil)
-	if err != nil {
-		t.Fatalf("connect as %s: %v", tokenName, err)
+	return client.Connect(context.Background(), transport, nil)
+}
+
+func (r *remote) post(t *testing.T, tokenName, sessionID, body string) *http.Response {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, r.url+"/mcp", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+r.tokens[tokenName])
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	if sessionID != "" {
+		req.Header.Set("Mcp-Session-Id", sessionID)
+		req.Header.Set("Mcp-Protocol-Version", "2025-06-18")
 	}
-	t.Cleanup(func() { _ = session.Close() })
-	return session
+	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatalf("post as %s: %v", tokenName, err)
+	}
+	t.Cleanup(func() { resp.Body.Close() })
+	return resp
 }
 
 func TestHTTPRequiresAToken(t *testing.T) {
@@ -194,6 +224,15 @@ func TestTokenScopesLimitTools(t *testing.T) {
 		}
 	})
 
+	t.Run("the audit log records how many tools a token listed", func(t *testing.T) {
+		toolNames(t, r.connect(t, "activity-bot"))
+		if !slices.ContainsFunc(r.audit.entries(t), func(e map[string]any) bool {
+			return e["msg"] == "tool list" && e["subject"] == "activity-bot" && e["tools"] == float64(3) && e["outcome"] == "ok"
+		}) {
+			t.Errorf("want a tool list entry for activity-bot with 3 tools in %v", r.audit.entries(t))
+		}
+	})
+
 	t.Run("a scoped token cannot call a hidden tool", func(t *testing.T) {
 		session := r.connect(t, "activity-bot")
 		_, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "slow_queries"})
@@ -262,6 +301,65 @@ func TestRateLimitPerToken(t *testing.T) {
 	if !hasEntry(r.audit.entries(t), "activity-bot", "blocking_locks", "rate_limited") {
 		t.Error("want the rate-limited call in the audit log")
 	}
+}
+
+func TestNewSessionsAreLimitedPerToken(t *testing.T) {
+	r := startRemoteWithSessionLimit(t, 0, 0, 3)
+	ctx := context.Background()
+	open, err := r.dial("activity-bot")
+	if err != nil {
+		t.Fatalf("the first session must open within a burst of 1, so a protocol probe that opens no session must not be charged: %v", err)
+	}
+	t.Cleanup(func() { _ = open.Close() })
+
+	second, err := r.dial("activity-bot")
+	if err == nil {
+		_ = second.Close()
+		t.Fatal("want a second session within the burst refused")
+	}
+	if !strings.Contains(err.Error(), "Reuse an open session") {
+		t.Fatalf("want advice to reuse the open session, got %v", err)
+	}
+
+	t.Run("a refused session does not stay open", func(t *testing.T) {
+		resp := r.post(t, "activity-bot", "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"flood","version":"0"}}}`)
+		if body, _ := io.ReadAll(resp.Body); !strings.Contains(string(body), "rate limit exceeded") {
+			t.Fatalf("want the initialize refused, got %s %q", resp.Status, body)
+		}
+		id := resp.Header.Get("Mcp-Session-Id")
+		if id == "" {
+			return
+		}
+		if again := r.post(t, "activity-bot", id, `{"jsonrpc":"2.0","id":2,"method":"ping"}`); again.StatusCode != http.StatusNotFound {
+			t.Errorf("the refused session %s must be gone, got %s", id, again.Status)
+		}
+	})
+
+	t.Run("an open session keeps working", func(t *testing.T) {
+		res, err := open.CallTool(ctx, &mcp.CallToolParams{Name: "blocking_locks"})
+		if err != nil || res.IsError {
+			t.Fatalf("the open session must not be limited: %v %+v", err, res)
+		}
+	})
+
+	t.Run("another token is not affected", func(t *testing.T) {
+		r.connect(t, "full-access")
+	})
+
+	t.Run("session starts and refusals are in the audit log", func(t *testing.T) {
+		entries := r.audit.entries(t)
+		session := func(subject, outcome, client string) bool {
+			return slices.ContainsFunc(entries, func(e map[string]any) bool {
+				return e["msg"] == "session start" && e["subject"] == subject && e["outcome"] == outcome && e["client"] == client
+			})
+		}
+		if !session("activity-bot", "ok", "test-agent") {
+			t.Errorf("want the opened session in %v", entries)
+		}
+		if !session("activity-bot", "rate_limited", "flood") {
+			t.Errorf("want the refused session with its client name in %v", entries)
+		}
+	})
 }
 
 func TestStdioGetsEveryToolWithoutLimits(t *testing.T) {

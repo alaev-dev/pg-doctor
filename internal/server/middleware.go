@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"math"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/alaev-dev/pg-doctor/internal/telemetry"
@@ -19,7 +18,6 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
-	"golang.org/x/time/rate"
 )
 
 const (
@@ -29,6 +27,8 @@ const (
 	outcomeDenied      = "denied"
 	outcomeRateLimited = "rate_limited"
 )
+
+const codeRateLimited = -32000
 
 type callRecord struct{ outcome string }
 
@@ -115,8 +115,8 @@ func isToolError(res mcp.Result) bool {
 func audit(logger *slog.Logger) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-			p := callParams(req)
-			if method != "tools/call" || p == nil {
+			opening := opensSession(req)
+			if method != "tools/call" && method != "tools/list" && !opening {
 				return next(ctx, method, req)
 			}
 			rec := &callRecord{}
@@ -134,18 +134,40 @@ func audit(logger *slog.Logger) mcp.Middleware {
 					rec.outcome = outcomeOK
 				}
 			}
-			attrs := []any{
-				slog.String("tool", toolName(p)),
-				slog.String("arguments", truncate(string(p.Arguments), 512)),
+			var (
+				msg   string
+				attrs []any
+			)
+			switch {
+			case method == "tools/call":
+				msg = "tool call"
+				if p := callParams(req); p != nil {
+					attrs = append(attrs,
+						slog.String("tool", toolName(p)),
+						slog.String("arguments", truncate(string(p.Arguments), 512)))
+				}
+			case method == "tools/list":
+				msg = "tool list"
+				if lr, ok := res.(*mcp.ListToolsResult); ok && lr != nil {
+					attrs = append(attrs, slog.Int("tools", len(lr.Tools)))
+				}
+			default:
+				if opensSession(req) && rec.outcome != outcomeRateLimited {
+					return res, err
+				}
+				msg = "session start"
+				attrs = append(attrs, slog.String("method", truncate(method, 64)))
+			}
+			attrs = append(attrs,
 				slog.String("outcome", rec.outcome),
 				slog.Int64("duration_ms", time.Since(start).Milliseconds()),
 				slog.String("subject", subject(req)),
-			}
+			)
 			if s, ok := req.GetSession().(*mcp.ServerSession); ok {
 				attrs = append(attrs, slog.String("session", s.ID()))
-				if ip := s.InitializeParams(); ip != nil && ip.ClientInfo != nil {
-					attrs = append(attrs, slog.String("client", truncate(ip.ClientInfo.Name, 128)))
-				}
+			}
+			if c := clientName(req); c != "" {
+				attrs = append(attrs, slog.String("client", c))
 			}
 			if sc := trace.SpanContextFromContext(ctx); sc.HasTraceID() {
 				attrs = append(attrs, slog.String("trace_id", sc.TraceID().String()))
@@ -159,10 +181,29 @@ func audit(logger *slog.Logger) mcp.Middleware {
 			if rec.outcome != outcomeOK {
 				level = slog.LevelWarn
 			}
-			logger.Log(ctx, level, "tool call", attrs...)
+			logger.Log(ctx, level, msg, attrs...)
 			return res, err
 		}
 	}
+}
+
+func opensSession(req mcp.Request) bool {
+	s, ok := req.GetSession().(*mcp.ServerSession)
+	return ok && s.InitializeParams() == nil
+}
+
+func clientName(req mcp.Request) string {
+	if s, ok := req.GetSession().(*mcp.ServerSession); ok {
+		if ip := s.InitializeParams(); ip != nil && ip.ClientInfo != nil {
+			return truncate(ip.ClientInfo.Name, 128)
+		}
+	}
+	if mcp.HasParams(req) {
+		if ip, ok := req.GetParams().(*mcp.InitializeParams); ok && ip != nil && ip.ClientInfo != nil {
+			return truncate(ip.ClientInfo.Name, 128)
+		}
+	}
+	return ""
 }
 
 func subject(req mcp.Request) string {
@@ -217,27 +258,14 @@ func rateLimit(perMinute, burst int) mcp.Middleware {
 	if burst <= 0 {
 		burst = max(1, perMinute/6)
 	}
-	var (
-		mu       sync.Mutex
-		limiters = map[string]*rate.Limiter{}
-	)
-	limiterFor := func(key string) *rate.Limiter {
-		mu.Lock()
-		defer mu.Unlock()
-		l, ok := limiters[key]
-		if !ok {
-			l = rate.NewLimiter(rate.Limit(float64(perMinute)/60), burst)
-			limiters[key] = l
-		}
-		return l
-	}
+	limiters := newKeyedLimiter(perMinute, burst)
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			ti := tokenInfo(req)
 			if method != "tools/call" || ti == nil {
 				return next(ctx, method, req)
 			}
-			r := limiterFor(ti.UserID).Reserve()
+			r := limiters.get(ti.UserID).Reserve()
 			if delay := r.Delay(); delay > 0 {
 				r.Cancel()
 				recordOutcome(ctx, outcomeRateLimited)
@@ -248,6 +276,35 @@ func rateLimit(perMinute, burst int) mcp.Middleware {
 				return res, nil
 			}
 			return next(ctx, method, req)
+		}
+	}
+}
+
+func limitNewSessions(perMinute int) mcp.Middleware {
+	if perMinute <= 0 {
+		return func(next mcp.MethodHandler) mcp.MethodHandler { return next }
+	}
+	limiters := newKeyedLimiter(perMinute, max(1, perMinute/3))
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			ti := tokenInfo(req)
+			if ti == nil || !opensSession(req) {
+				return next(ctx, method, req)
+			}
+			l := limiters.get(ti.UserID)
+			if tokens := l.Tokens(); tokens < 1 {
+				recordOutcome(ctx, outcomeRateLimited)
+				return nil, &jsonrpc.Error{
+					Code: codeRateLimited,
+					Message: fmt.Sprintf("rate limit exceeded: this token may open %d new MCP sessions per minute. Reuse an open session, or retry in %.0f seconds.",
+						perMinute, math.Ceil((1-tokens)/float64(l.Limit()))),
+				}
+			}
+			res, err := next(ctx, method, req)
+			if !opensSession(req) {
+				l.Reserve()
+			}
+			return res, err
 		}
 	}
 }

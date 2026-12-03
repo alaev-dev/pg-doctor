@@ -16,6 +16,8 @@ type Options struct {
 	RateLimitPerMinute int
 
 	RateLimitBurst int
+
+	SessionRateLimitPerMinute int
 }
 
 const instructions = `pg-doctor gives read-only statistics about one PostgreSQL database. It cannot change the database and cannot run SQL you write.
@@ -45,6 +47,7 @@ func New(q tools.Querier, opts Options) *mcp.Server {
 		audit(logger),
 		authorize(),
 		rateLimit(opts.RateLimitPerMinute, opts.RateLimitBurst),
+		limitNewSessions(opts.SessionRateLimitPerMinute),
 	)
 	return s
 }

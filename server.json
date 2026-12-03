@@ -6,11 +6,11 @@
     "url": "https://github.com/alaev-dev/pg-doctor",
     "source": "github"
   },
-  "version": "0.3.0",
+  "version": "0.3.1",
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/alaev-dev/pg-doctor:0.3.0",
+      "identifier": "ghcr.io/alaev-dev/pg-doctor:0.3.1",
       "transport": {
         "type": "stdio"
       },
