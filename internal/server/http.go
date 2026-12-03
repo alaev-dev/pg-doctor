@@ -15,7 +15,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
-	"golang.org/x/time/rate"
 )
 
 type HTTPOptions struct {
@@ -148,27 +147,13 @@ func (r *statusRecorder) Flush() {
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 func limitByIP(perMinute int, next http.Handler) http.Handler {
-	var (
-		mu       sync.Mutex
-		limiters = map[string]*rate.Limiter{}
-	)
-	burst := max(1, perMinute/6)
+	limiters := newKeyedLimiter(perMinute, max(1, perMinute/6))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, err := net.SplitHostPort(r.RemoteAddr)
 		if err != nil {
 			host = r.RemoteAddr
 		}
-		mu.Lock()
-		if len(limiters) > 10000 {
-			clear(limiters)
-		}
-		l, ok := limiters[host]
-		if !ok {
-			l = rate.NewLimiter(rate.Limit(float64(perMinute)/60), burst)
-			limiters[host] = l
-		}
-		mu.Unlock()
-		if !l.Allow() {
+		if !limiters.get(host).Allow() {
 			w.Header().Set("Retry-After", "10")
 			http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 			return

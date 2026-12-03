@@ -55,6 +55,7 @@ type config struct {
 	resourceURL         string
 	authServer          string
 	rateLimit           int
+	sessionRateLimit    int
 	allowNoAuth         bool
 }
 
@@ -71,6 +72,7 @@ func parseServerFlags(args []string) (config, error) {
 	fs.StringVar(&c.resourceURL, "resource-url", env("RESOURCE_URL", ""), "public URL of the MCP endpoint, e.g. https://pg-doctor.example.com/mcp")
 	fs.StringVar(&c.authServer, "authorization-server", env("AUTHORIZATION_SERVER", ""), "issuer URL advertised to clients in the resource metadata")
 	fs.IntVar(&c.rateLimit, "rate-limit", envInt("RATE_LIMIT", 120), "tool calls per minute per token in http mode; 0 disables")
+	fs.IntVar(&c.sessionRateLimit, "session-rate-limit", envInt("SESSION_RATE_LIMIT", 30), "new MCP sessions per minute per token in http mode; 0 disables")
 	fs.BoolVar(&c.allowNoAuth, "allow-unauthenticated", envBool("ALLOW_UNAUTHENTICATED"), "serve http without tokens (only behind a trusted proxy)")
 	if err := fs.Parse(args); err != nil {
 		return c, err
@@ -124,7 +126,12 @@ func runServer(args []string) error {
 		if verifier == nil {
 			log.Printf("WARNING: serving without authentication; every client gets every tool, limited to %d requests per minute per IP", cfg.rateLimit)
 		}
-		s := server.New(pool, server.Options{Version: ver, AuditLog: auditLog, RateLimitPerMinute: cfg.rateLimit})
+		s := server.New(pool, server.Options{
+			Version:                   ver,
+			AuditLog:                  auditLog,
+			RateLimitPerMinute:        cfg.rateLimit,
+			SessionRateLimitPerMinute: cfg.sessionRateLimit,
+		})
 		var authServers []string
 		if cfg.authServer != "" {
 			authServers = []string{cfg.authServer}
@@ -141,8 +148,8 @@ func runServer(args []string) error {
 		if err != nil {
 			return err
 		}
-		log.Printf("pg-doctor %s serving MCP at http://%s/mcp (auth: %s, rate limit: %d/min per token)",
-			ver, cfg.addr, authMode(cfg), cfg.rateLimit)
+		log.Printf("pg-doctor %s serving MCP at http://%s/mcp (auth: %s, per token: %d tool calls and %d new sessions per minute)",
+			ver, cfg.addr, authMode(cfg), cfg.rateLimit, cfg.sessionRateLimit)
 		return server.ListenAndServe(ctx, cfg.addr, handler)
 	default:
 		return fmt.Errorf("unknown transport %q: use stdio or http", cfg.transport)
