@@ -159,6 +159,10 @@ func (c ClaudeCode) Investigate(ctx context.Context, cfg AgentConfig, dsn, quest
 		return tr, fmt.Errorf("claude produced no result (exit: %v): %s", waitErr, truncateBytes(stderr.Bytes(), 2000))
 	}
 	tr.CostUSD = result.TotalCostUSD
+	if u := result.Usage; u != (ccUsage{}) {
+		tr.Usage = Usage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
+			CacheReadTokens: u.CacheReadInputTokens, CacheWriteTokens: u.CacheCreationInputTokens}
+	}
 	tr.Answer = strings.TrimSpace(result.Result)
 	switch {
 	case tr.Status == StatusRefusal:

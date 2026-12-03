@@ -64,15 +64,16 @@ func fakeClaude() int {
 	}
 	emit(map[string]any{"type": "system", "subtype": "init", "model": model, "mcp_servers": []any{map[string]any{"name": "pg-doctor", "status": status}}})
 	partial := map[string]any{"input_tokens": 100, "output_tokens": 1, "cache_read_input_tokens": 400, "cache_creation_input_tokens": 50}
+	total := map[string]any{"input_tokens": 200, "output_tokens": 900, "cache_read_input_tokens": 800, "cache_creation_input_tokens": 100}
 	emit(map[string]any{"type": "assistant", "message": map[string]any{"id": "msg_1", "model": served, "usage": partial,
 		"content": []any{map[string]any{"type": "text", "text": "Looking at the tables first."}}}})
-	emit(map[string]any{"type": "assistant", "message": map[string]any{"id": "msg_1", "model": served, "stop_reason": "tool_use", "usage": usage,
+	emit(map[string]any{"type": "assistant", "message": map[string]any{"id": "msg_1", "model": served, "stop_reason": "tool_use", "usage": partial,
 		"content": []any{map[string]any{"type": "tool_use", "id": "toolu_1", "name": "mcp__pg-doctor__list_tables", "input": map[string]any{}}}}})
 	emit(map[string]any{"type": "user", "message": map[string]any{"content": []any{map[string]any{"type": "tool_result", "tool_use_id": "toolu_1",
 		"content": []any{map[string]any{"type": "text", "text": `{"tables":[{"table":"customers"}]}`}}}}}})
-	emit(map[string]any{"type": "assistant", "message": map[string]any{"id": "msg_2", "model": served, "stop_reason": "end_turn", "usage": usage,
+	emit(map[string]any{"type": "assistant", "message": map[string]any{"id": "msg_2", "model": served, "stop_reason": "end_turn", "usage": partial,
 		"content": []any{map[string]any{"type": "text", "text": fakeAnswer}}}})
-	emit(map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": fakeAnswer, "total_cost_usd": 0.05, "num_turns": 2, "usage": usage})
+	emit(map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": fakeAnswer, "total_cost_usd": 0.05, "num_turns": 2, "usage": total})
 	return 0
 }
 
@@ -122,10 +123,10 @@ func TestClaudeCodeBackendRunsATrialThroughTheCLI(t *testing.T) {
 		}
 	})
 
-	t.Run("counts a model call streamed in several events once, with its final usage", func(t *testing.T) {
-		want := harness.Usage{InputTokens: 200, OutputTokens: 40, CacheReadTokens: 800, CacheWriteTokens: 100}
-		if r.AgentUsage != want {
-			t.Errorf("want usage %+v summed over two calls, got %+v", want, r.AgentUsage)
+	t.Run("takes token totals from the result, because per-message usage is a snapshot from the start of each block", func(t *testing.T) {
+		want := harness.Usage{InputTokens: 200, OutputTokens: 900, CacheReadTokens: 800, CacheWriteTokens: 100}
+		if r.AgentUsage != want || r.ModelCalls != 2 {
+			t.Errorf("want the result's totals %+v over 2 model calls, got %+v over %d", want, r.AgentUsage, r.ModelCalls)
 		}
 	})
 
