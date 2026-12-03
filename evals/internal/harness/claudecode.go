@@ -75,7 +75,7 @@ func (c ClaudeCode) Investigate(ctx context.Context, cfg AgentConfig, dsn, quest
 	var (
 		events  []json.RawMessage
 		pending = map[string]*ToolCall{}
-		seen    = map[string]bool{}
+		callOf  = map[string]int{}
 		result  *ccResult
 		failure error
 	)
@@ -102,12 +102,18 @@ func (c ClaudeCode) Investigate(ctx context.Context, cfg AgentConfig, dsn, quest
 			if m.Model != "" && m.Model != cfg.Model && !cfg.Fallbacks && failure == nil {
 				failure = fmt.Errorf("%w: asked for %s, served by %s", errModelMismatch, cfg.Model, m.Model)
 			}
-			if !seen[m.ID] && m.ID != "" {
-				seen[m.ID] = true
+			if m.ID != "" {
 				u := Usage{InputTokens: m.Usage.InputTokens, OutputTokens: m.Usage.OutputTokens,
 					CacheReadTokens: m.Usage.CacheReadInputTokens, CacheWriteTokens: m.Usage.CacheCreationInputTokens}
-				tr.ModelCalls = append(tr.ModelCalls, ModelCall{Turn: len(tr.ModelCalls) + 1, ServedModel: m.Model, StopReason: m.StopReason, Usage: u})
-				tr.Usage.Add(u)
+				if i, ok := callOf[m.ID]; ok {
+					tr.ModelCalls[i].Usage = u
+					if m.StopReason != "" {
+						tr.ModelCalls[i].StopReason = m.StopReason
+					}
+				} else {
+					callOf[m.ID] = len(tr.ModelCalls)
+					tr.ModelCalls = append(tr.ModelCalls, ModelCall{Turn: len(tr.ModelCalls) + 1, ServedModel: m.Model, StopReason: m.StopReason, Usage: u})
+				}
 			}
 			if m.StopReason == "refusal" {
 				tr.Status = StatusRefusal
@@ -139,6 +145,9 @@ func (c ClaudeCode) Investigate(ctx context.Context, cfg AgentConfig, dsn, quest
 	}
 	waitErr := cmd.Wait()
 	tr.Messages, _ = json.Marshal(events)
+	for _, c := range tr.ModelCalls {
+		tr.Usage.Add(c.Usage)
+	}
 
 	if failure != nil {
 		return tr, failure

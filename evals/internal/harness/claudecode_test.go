@@ -63,6 +63,9 @@ func fakeClaude() int {
 		status = s
 	}
 	emit(map[string]any{"type": "system", "subtype": "init", "model": model, "mcp_servers": []any{map[string]any{"name": "pg-doctor", "status": status}}})
+	partial := map[string]any{"input_tokens": 100, "output_tokens": 1, "cache_read_input_tokens": 400, "cache_creation_input_tokens": 50}
+	emit(map[string]any{"type": "assistant", "message": map[string]any{"id": "msg_1", "model": served, "usage": partial,
+		"content": []any{map[string]any{"type": "text", "text": "Looking at the tables first."}}}})
 	emit(map[string]any{"type": "assistant", "message": map[string]any{"id": "msg_1", "model": served, "stop_reason": "tool_use", "usage": usage,
 		"content": []any{map[string]any{"type": "tool_use", "id": "toolu_1", "name": "mcp__pg-doctor__list_tables", "input": map[string]any{}}}}})
 	emit(map[string]any{"type": "user", "message": map[string]any{"content": []any{map[string]any{"type": "tool_result", "tool_use_id": "toolu_1",
@@ -116,6 +119,13 @@ func TestClaudeCodeBackendRunsATrialThroughTheCLI(t *testing.T) {
 	t.Run("records tool calls, answer and cost from the stream", func(t *testing.T) {
 		if !r.Pass || r.ToolCalls != 1 || r.ModelCalls != 2 || r.AgentCostUSD != 0.05 || r.JudgeCostUSD != 0.01 {
 			t.Errorf("unexpected result %+v", r)
+		}
+	})
+
+	t.Run("counts a model call streamed in several events once, with its final usage", func(t *testing.T) {
+		want := harness.Usage{InputTokens: 200, OutputTokens: 40, CacheReadTokens: 800, CacheWriteTokens: 100}
+		if r.AgentUsage != want {
+			t.Errorf("want usage %+v summed over two calls, got %+v", want, r.AgentUsage)
 		}
 	})
 
