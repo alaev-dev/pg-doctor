@@ -18,9 +18,9 @@ type ReplicaLag struct {
 	SentLagBytes int64 `json:"sent_lag_bytes" jsonschema:"WAL not yet sent to this replica: network or sender trouble"`
 
 	ReplayLagBytes   int64   `json:"replay_lag_bytes" jsonschema:"WAL the replica has not applied yet; large while sent_lag_bytes is small means it receives but does not replay"`
-	WriteLagSeconds  float64 `json:"write_lag_seconds"`
-	FlushLagSeconds  float64 `json:"flush_lag_seconds"`
-	ReplayLagSeconds float64 `json:"replay_lag_seconds"`
+	WriteLagSeconds  float64 `json:"write_lag_seconds" jsonschema:"how long recently sent WAL took to reach the replica, as the replica last reported it; 0 without recent traffic"`
+	FlushLagSeconds  float64 `json:"flush_lag_seconds" jsonschema:"how long recently sent WAL took to be flushed on the replica, as the replica last reported it; 0 without recent traffic"`
+	ReplayLagSeconds float64 `json:"replay_lag_seconds" jsonschema:"how long recently sent WAL waited before the replica applied it, as the replica last reported it. The replica reports about every 10 seconds (wal_receiver_status_interval), so right after replay stops this value is still small and only then starts to grow; it is 0 without recent traffic. A small value never outweighs a large replay_lag_bytes: the bytes say how far behind the replica is now"`
 }
 
 type ReplicationSlot struct {
